@@ -7,6 +7,8 @@
 
 ## 获取 APK
 
-推送到 `main` 后，[GitHub Actions](https://github.com/sxy666sxy/webhook/actions/workflows/fault_sheet_app.yml) 会自动执行 Flutter 分析、测试、Release APK 构建，并把安装包上传为 Actions Artifact，同时发布到 [Releases](https://github.com/sxy666sxy/webhook/releases/tag/fault-sheet-v1.0.0)。也可以在 Actions 页面手动运行 `workflow_dispatch`。
+推送到 `main` 后，[GitHub Actions](https://github.com/sxy666sxy/webhook/actions/workflows/fault_sheet_app.yml) 会自动执行 Flutter 分析、测试、Release APK 构建，并把安装包上传为 Actions Artifact，同时发布到 [Releases](https://github.com/sxy666sxy/webhook/releases/tag/fault-sheet-v1.1.0)。也可以在 Actions 页面手动运行 `workflow_dispatch`。
 
 应用首次打开后，在「设置」里粘贴企业微信智能表格的 Webhook 地址即可开始使用。Webhook key、个人数据和提交历史只保存在手机本机，不进入本仓库或 CI。
+
+**v1.1.0 更新**：`故障线体` 解析结果改为写入「设备名称」；「区域、设备类型、备品备件更换/使用情况、维修人员、状态」支持编辑自定义选项，并在录入页使用单选或多选快速纠正。

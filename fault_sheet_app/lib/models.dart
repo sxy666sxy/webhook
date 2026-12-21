@@ -8,7 +8,8 @@ const int beijingOffsetMs = 8 * 60 * 60 * 1000;
 /// 返回的 [DateTime] 带 UTC 标记，但年月日时分就是北京当地钟面值，
 /// 这样后续日期运算不会受手机所在时区影响。
 DateTime beijingWall(DateTime instant) {
-  final shifted = instant.toUtc().add(const Duration(milliseconds: beijingOffsetMs));
+  final shifted =
+      instant.toUtc().add(const Duration(milliseconds: beijingOffsetMs));
   return DateTime.utc(
     shifted.year,
     shifted.month,
@@ -21,7 +22,8 @@ DateTime beijingWall(DateTime instant) {
 }
 
 /// 北京时间的“墙上时间” → 真实 Unix 毫秒时间戳。
-int beijingEpochMs(DateTime wall) => wall.millisecondsSinceEpoch - beijingOffsetMs;
+int beijingEpochMs(DateTime wall) =>
+    wall.millisecondsSinceEpoch - beijingOffsetMs;
 
 /// 真实 Unix 毫秒时间戳 → 北京时间的“墙上时间”。
 DateTime beijingFromMs(int ms) =>
@@ -62,11 +64,14 @@ class SheetField {
   bool get isDateTime => type == 'date_time';
   bool get isNumber => type == 'number';
   bool get isSingleSelect => type == 'single_select';
+  bool get isMultiSelect => type == 'multi_select';
   bool get isUser => type == 'user';
-  bool get isText => !isDateTime && !isNumber && !isSingleSelect && !isUser;
+  bool get isText =>
+      !isDateTime && !isNumber && !isSingleSelect && !isMultiSelect && !isUser;
 
   /// “日期”字段只写日期（0 点）；其它 date_time 字段按分钟写入。
-  bool get isDateOnly => isDateTime && title.contains('日期') && !title.contains('时间');
+  bool get isDateOnly =>
+      isDateTime && title.contains('日期') && !title.contains('时间');
 
   String get typeLabel {
     switch (type) {
@@ -76,6 +81,8 @@ class SheetField {
         return '数字';
       case 'single_select':
         return '单选';
+      case 'multi_select':
+        return '多选';
       case 'user':
         return '成员';
       case 'text':
@@ -120,7 +127,8 @@ class SheetSchema {
               .where((e) => e.isNotEmpty)
               .toList()
           : <String>[];
-      fields.add(SheetField(id: id, title: title, type: type, options: options));
+      fields
+          .add(SheetField(id: id, title: title, type: type, options: options));
     });
     if (fields.isEmpty) {
       throw const FormatException('表结构里没有可用的字段定义');
@@ -134,7 +142,8 @@ class SheetSchema {
       map[f.id] = {
         'title': f.title,
         'type': f.type,
-        if (f.type == 'single_select') 'enum': f.options,
+        if (f.type == 'single_select' || f.type == 'multi_select')
+          'enum': f.options,
       };
     }
     return const JsonEncoder.withIndent('  ').convert({'schema': map});

@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:fault_sheet/choices.dart';
 import 'package:fault_sheet/models.dart';
 import 'package:fault_sheet/parser.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,10 +29,11 @@ void main() {
 
     final outcome = parseFaultMessage(message, schema, now: now);
 
-    expect(outcome.values['f04Gwj'], '1797696000000', reason: '日期应为 2026-12-20 00:00 北京时间');
-    expect(outcome.values['fp2hJg'], '清漆外喷站');
+    expect(outcome.values['f04Gwj'], '1797696000000',
+        reason: '日期应为 2026-12-20 00:00 北京时间');
+    expect(outcome.values['fjIJ4G'], '清漆外喷站', reason: '故障线体的内容应写入设备名称');
+    expect(outcome.values['fp2hJg'], isNull, reason: '故障线体不再写入区域');
     expect(outcome.values['faFm99'], isNull, reason: '设备类型不自动猜测');
-    expect(outcome.values['fjIJ4G'], isNull);
     expect(outcome.values['fz6U8o'], '1797765060000');
     expect(outcome.values['fKafFg'], '1797765240000');
     expect(outcome.values['fUcuaX'], '3');
@@ -43,10 +46,17 @@ void main() {
     expect(outcome.values.containsKey('f5eg84'), isFalse);
     expect(outcome.values.containsKey('f8KZpZ'), isFalse);
 
-    expect(outcome.notes.any((n) => n.contains('昨天') || n.contains('2026-12-20')), isTrue);
-    expect(outcome.notes.any((n) => n.contains('停机时间未填写') && n.contains('3 分钟')), isTrue);
-    expect(outcome.notes.any((n) => n.contains('停线时间未填写') && n.contains('3 分钟')), isTrue);
-    expect(outcome.notes.any((n) => n.contains('不在') && n.contains('可选项')), isFalse);
+    expect(
+        outcome.notes.any((n) => n.contains('昨天') || n.contains('2026-12-20')),
+        isTrue);
+    expect(
+        outcome.notes.any((n) => n.contains('停机时间未填写') && n.contains('3 分钟')),
+        isTrue);
+    expect(
+        outcome.notes.any((n) => n.contains('停线时间未填写') && n.contains('3 分钟')),
+        isTrue);
+    expect(outcome.notes.any((n) => n.contains('不在') && n.contains('可选项')),
+        isFalse);
   });
 
   test('显式日期、中文时间与手动时长优先于自动计算', () {
@@ -104,17 +114,95 @@ void main() {
     );
   });
 
-  test('故障线体不在可选项时忽略并提示，不猜测设备类型', () {
+  test('故障线体写入设备名称，不作为区域；未知设备类型仍提示', () {
     final outcome = parseFaultMessage(
       '故障线体：不存在的线体\n设备类型：另一种未知设备\n故障原因：待排查',
       schema,
       now: now,
     );
     expect(outcome.values.containsKey('fp2hJg'), isFalse);
+    expect(outcome.values['fjIJ4G'], '不存在的线体');
     expect(outcome.values.containsKey('faFm99'), isFalse);
     expect(outcome.values['fU0IPS'], '待排查');
-    expect(outcome.notes.any((n) => n.contains('不存在的线体') && n.contains('区域')), isTrue);
-    expect(outcome.notes.any((n) => n.contains('另一种未知设备') && n.contains('设备类型')), isTrue);
+    expect(outcome.notes.any((n) => n.contains('不存在的线体')), isFalse);
+    expect(
+        outcome.notes.any((n) => n.contains('另一种未知设备') && n.contains('设备类型')),
+        isTrue);
+  });
+
+  test('自定义单选/多选和维修人员选项参与解析，支持跨行多选', () {
+    final decoded = jsonDecode(
+      File('assets/schema.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final rawFields = decoded['schema'] as Map<String, dynamic>;
+    (rawFields['fHMspF'] as Map<String, dynamic>)
+      ..['type'] = 'multi_select'
+      ..['enum'] = <String>[];
+    (rawFields['f8KZpZ'] as Map<String, dynamic>)
+      ..['type'] = 'multi_select'
+      ..['enum'] = <String>[];
+    final multiSchema = SheetSchema.fromJsonString(jsonEncode(decoded));
+    final choices = <String, FieldChoiceConfig>{
+      '区域': FieldChoiceConfig(mode: ChoiceMode.single, options: ['新区域']),
+      '设备类型': FieldChoiceConfig(mode: ChoiceMode.single, options: ['新设备B']),
+      '备品备件更换情况': FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['备用电机', '备用皮带'],
+      ),
+      '维修人员': FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['张三', 'lisi'],
+      ),
+      '状态': FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['待处理', '已完成'],
+      ),
+    };
+
+    final outcome = parseFaultMessage(
+      '区域：新区域\n设备类型：新设备B\n备品备件更换情况：备用电机、备用皮带\n'
+      '维修人员：张三, lisi\n状态：待处理、已完成',
+      multiSchema,
+      now: now,
+      choices: choices,
+    );
+
+    expect(outcome.values['fp2hJg'], '新区域');
+    expect(outcome.values['faFm99'], '新设备B');
+    expect(decodeChoiceList(outcome.values['fHMspF']!), ['备用电机', '备用皮带']);
+    expect(decodeChoiceList(outcome.values['f5eg84']!), ['张三', 'lisi']);
+    expect(decodeChoiceList(outcome.values['f8KZpZ']!), ['待处理', '已完成']);
+    expect(outcome.notes.any((n) => n.contains('不在') && n.contains('可选项')),
+        isFalse);
+  });
+
+  test('自定义选项中不存在的值被忽略并提示', () {
+    final choices = <String, FieldChoiceConfig>{
+      '区域': FieldChoiceConfig(mode: ChoiceMode.single, options: ['新区域']),
+      '备品备件更换情况': FieldChoiceConfig(
+        mode: ChoiceMode.single,
+        options: ['备用电机'],
+      ),
+    };
+    final outcome = parseFaultMessage(
+      '区域：旧区域\n备品备件更换情况：备用电机、备用皮带',
+      schema,
+      now: now,
+      choices: choices,
+    );
+
+    expect(outcome.values.containsKey('fp2hJg'), isFalse);
+    expect(outcome.values.containsKey('fHMspF'), isFalse);
+    expect(
+      outcome.notes.any((n) => n.contains('旧区域') && n.contains('区域')),
+      isTrue,
+    );
+    expect(
+      outcome.notes.any(
+        (n) => n.contains('备用电机、备用皮带') && n.contains('备品备件更换情况'),
+      ),
+      isTrue,
+    );
   });
 
   test('没有“字段：内容”格式时给出明确提示而不乱写', () {
