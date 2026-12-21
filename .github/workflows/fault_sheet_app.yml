@@ -57,29 +57,33 @@ jobs:
       - name: Prepare artifact
         run: |
           mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-release.apk "dist/fault-sheet-v1.0.0.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/fault-sheet-v1.1.0.apk"
           ls -lh dist
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fault-sheet-v1.0.0
-          path: fault_sheet_app/dist/fault-sheet-v1.0.0.apk
+          name: fault-sheet-v1.1.0
+          path: fault_sheet_app/dist/fault-sheet-v1.1.0.apk
           if-no-files-found: error
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: fault-sheet-v1.0.0
-          name: 故障快录 v1.0.0
+          tag_name: fault-sheet-v1.1.0
+          name: 故障快录 v1.1.0
           body: |
             涂装车间故障信息快速录入：粘贴自然语言故障消息，自动解析字段与停机时长，经企业微信智能表格 Webhook 写入，可在手机上复核和编辑。
+
+            v1.1.0 更新：
+            - `故障线体` 解析后写入「设备名称」，不再误放到「区域」
+            - 「区域、设备类型、备品备件更换/使用情况、维修人员、状态」支持自定义单选/多选选项，可随时编辑，选项保存在本机并用于录入页快速纠错
 
             - 原生 Flutter Android 应用
             - 智能解析并高亮预览，枚举与数字校验，避免串列/错列
             - Webhook 与表结构保存在本机，可导入自定义字段定义
             - 记录每次提交结果，历史记录可重新载入修改后再次写入
-          files: fault_sheet_app/dist/fault-sheet-v1.0.0.apk
+          files: fault_sheet_app/dist/fault-sheet-v1.1.0.apk
           draft: false
           prerelease: false
           allowUpdates: true
