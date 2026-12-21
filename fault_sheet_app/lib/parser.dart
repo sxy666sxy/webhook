@@ -1,0 +1,517 @@
+import 'models.dart';
+
+/// 解析结果：可直接写入的字段值 + 给用户看的提醒。
+class ParseOutcome {
+  final Map<String, String> values;
+  final List<String> notes;
+
+  const ParseOutcome(this.values, this.notes);
+}
+
+/// 消息里可能出现的字段别名。key 是应用内部统一使用的字段名（与默认表结构列名一致）。
+const Map<String, List<String>> _aliases = {
+  '日期': ['故障日期', '发生日期', '日期'],
+  '故障时间': ['故障发生时间', '故障时间段', '故障时段', '发生时间', '故障时间'],
+  '开始时间': ['故障开始时间', '开始时间', '起始时间'],
+  '结束时间': ['故障结束时间', '结束时间', '截止时间'],
+  '停机时间': ['停机时长', '停机分钟', '停机时间'],
+  '停线时间': ['停线时长', '停线分钟', '停线时间'],
+  '区域': ['故障线体', '故障区域', '所在区域', '生产线', '线体', '产线', '区域'],
+  '设备类型': ['故障设备类型', '设备类别', '设备类型'],
+  '设备名称': ['故障设备名称', '设备名称', '故障设备', '设备名', '设备'],
+  '故障现象描述': [
+    '故障现象描述',
+    '异常现象描述',
+    '故障情况描述',
+    '故障描述',
+    '故障现象',
+    '异常现象',
+    '异常描述',
+    '问题描述',
+    '故障情况',
+    '故障内容',
+  ],
+  '故障原因分析': [
+    '故障原因分析',
+    '原因分析',
+    '可能原因',
+    '故障原因',
+    '异常原因',
+    '原因',
+  ],
+  '临时措施': [
+    '临时处置措施',
+    '临时处理措施',
+    '临时应急处置',
+    '临时对策',
+    '临时措施',
+    '临时处置',
+    '临时处理',
+    '应急处置',
+    '临时方案',
+  ],
+  '长久对策': ['长期对策', '根本对策', '永久对策', '根本措施', '长期措施', '长久对策', '长久措施', '对策'],
+  '备品备件更换情况': [
+    '备品备件更换情况',
+    '备件更换情况',
+    '备品备件更换',
+    '备品备件',
+    '备件情况',
+    '备件更换',
+  ],
+  '维修人员': ['维修负责人', '维修人员', '维修人', '维修工', '处理人', '维修员'],
+  '状态': ['故障状态', '处理状态', '状态'],
+};
+
+final Map<String, String> _aliasToCanonical = () {
+  final map = <String, String>{};
+  _aliases.forEach((canonical, list) {
+    for (final alias in list) {
+      map[alias] = canonical;
+    }
+  });
+  return map;
+}();
+
+final List<String> _sortedAliases = _aliasToCanonical.keys.toList()
+  ..sort((a, b) => b.length.compareTo(a.length));
+
+final RegExp _labelPattern = RegExp(
+  '(${_sortedAliases.map(RegExp.escape).join('|')})\\s*[:：]\\s*',
+);
+
+const Map<String, List<String>> _schemaTitleFallbacks = {
+  '日期': ['故障日期', '发生日期'],
+  '区域': ['故障线体', '线体'],
+  '故障现象描述': ['故障现象', '故障描述'],
+  '故障原因分析': ['故障原因', '原因分析'],
+  '维修人员': ['维修人', '处理人'],
+};
+
+String _normalize(String input) {
+  var text = input
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .replaceAll('\u3000', ' ')
+      .replaceAll('：', ':');
+  const fullWidthDigits = '０１２３４５６７８９';
+  for (var i = 0; i < fullWidthDigits.length; i++) {
+    text = text.replaceAll(fullWidthDigits[i], '$i');
+  }
+  return text;
+}
+
+String _cleanValue(String raw) {
+  return raw
+      .replaceAll(RegExp(r'^[\s\-–—•·*]+'), '')
+      .replaceAll(RegExp(r'[\s;；。]+$'), '')
+      .trim();
+}
+
+bool _isBoundaryBefore(String text, int index) {
+  if (index <= 0) return true;
+  final previous = text.substring(index - 1, index);
+  return !RegExp(r'[A-Za-z0-9\u4e00-\u9fff]').hasMatch(previous);
+}
+
+String? _fieldIdFor(SheetSchema schema, String canonicalTitle) {
+  final direct = schema.findByTitle(canonicalTitle)?.id;
+  if (direct != null) return direct;
+  for (final alternate in _schemaTitleFallbacks[canonicalTitle] ?? const <String>[]) {
+    final id = schema.findByTitle(alternate)?.id;
+    if (id != null) return id;
+  }
+  return null;
+}
+
+class _DateHit {
+  final DateTime date;
+  final int start;
+  final int end;
+
+  const _DateHit(this.date, this.start, this.end);
+}
+
+class _TimeHit {
+  final int hour;
+  final int minute;
+  final int start;
+  final int end;
+
+  const _TimeHit(this.hour, this.minute, this.start, this.end);
+}
+
+class _ParsedRange {
+  final DateTime? date;
+  final _TimeHit? start;
+  final _TimeHit? end;
+
+  const _ParsedRange({this.date, this.start, this.end});
+}
+
+DateTime? _validDate(int year, int month, int day) {
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  final date = DateTime.utc(year, month, day);
+  if (date.year != year || date.month != month || date.day != day) return null;
+  return date;
+}
+
+DateTime? _yearlessDate(int month, int day, DateTime nowB) {
+  var date = _validDate(nowB.year, month, day);
+  if (date == null) {
+    // 可能只有闰年的 2 月 29 日有效。
+    for (var back = 1; back <= 4; back++) {
+      date = _validDate(nowB.year - back, month, day);
+      if (date != null) break;
+    }
+    if (date == null) return null;
+  }
+  final today = DateTime.utc(nowB.year, nowB.month, nowB.day);
+  if (date.isAfter(today)) {
+    final previous = _validDate(date.year - 1, month, day);
+    if (previous != null) date = previous;
+  }
+  return date;
+}
+
+_DateHit? _findDate(String text, DateTime nowB) {
+  // 1) 2026-12-20 / 2026年12月20日 / 2026.12.20 / 2026/12/20
+  final fullPattern = RegExp(r'(\d{4})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})\s*[日号]?');
+  for (final m in fullPattern.allMatches(text)) {
+    final date = _validDate(
+      int.parse(m.group(1)!),
+      int.parse(m.group(2)!),
+      int.parse(m.group(3)!),
+    );
+    if (date != null) return _DateHit(date, m.start, m.end);
+  }
+
+  // 2) 12月20日 / 12月20号
+  final monthDayPattern = RegExp(r'(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?');
+  for (final m in monthDayPattern.allMatches(text)) {
+    final date = _yearlessDate(int.parse(m.group(1)!), int.parse(m.group(2)!), nowB);
+    if (date != null) return _DateHit(date, m.start, m.end);
+  }
+
+  // 3) 今天 / 昨天 / 前天
+  var relativeDays = -1;
+  if (text.contains('前天')) {
+    relativeDays = 2;
+  } else if (text.contains('昨天') || text.contains('昨日') || text.contains('昨晚')) {
+    relativeDays = 1;
+  } else if (text.contains('今天') || text.contains('今日') || text.contains('今晚')) {
+    relativeDays = 0;
+  }
+  if (relativeDays >= 0) {
+    final today = DateTime.utc(nowB.year, nowB.month, nowB.day);
+    return _DateHit(today.subtract(Duration(days: relativeDays)), 0, 0);
+  }
+
+  // 4) 12-20 / 12/20（排除 19:11-19:14 这类时间范围）
+  final shortPattern = RegExp(r'(^|[^\d:])(\d{1,2})[/-](\d{1,2})(?=$|[^\d:])');
+  for (final m in shortPattern.allMatches(text)) {
+    final date = _yearlessDate(int.parse(m.group(2)!), int.parse(m.group(3)!), nowB);
+    if (date != null) {
+      final start = m.start + m.group(1)!.length;
+      return _DateHit(date, start, m.end);
+    }
+  }
+  return null;
+}
+
+List<_TimeHit> _findTimes(String text) {
+  final hits = <_TimeHit>[];
+  final usedRanges = <List<int>>[];
+
+  // 19:11 / 19：11 / 19:11:30（秒忽略）
+  final colonPattern = RegExp(r'(?<!\d)(\d{1,2})\s*[:：]\s*(\d{1,2})(?:\s*[:：]\s*\d{1,2})?');
+  for (final m in colonPattern.allMatches(text)) {
+    final hour = int.parse(m.group(1)!);
+    final minute = int.parse(m.group(2)!);
+    if (hour <= 23 && minute <= 59) {
+      hits.add(_TimeHit(hour, minute, m.start, m.end));
+      usedRanges.add([m.start, m.end]);
+    }
+  }
+
+  // 19点11分 / 19时11分 / 19点
+  final cjkPattern = RegExp(r'(?<!\d)(\d{1,2})\s*[点时時]\s*(?:(\d{1,2})\s*分?)?');
+  for (final m in cjkPattern.allMatches(text)) {
+    final overlaps = usedRanges.any((r) => m.start < r[1] && m.end > r[0]);
+    if (overlaps) continue;
+    final hour = int.parse(m.group(1)!);
+    final minute = m.group(2) == null ? 0 : int.parse(m.group(2)!);
+    if (hour <= 23 && minute <= 59) {
+      hits.add(_TimeHit(hour, minute, m.start, m.end));
+      usedRanges.add([m.start, m.end]);
+    }
+  }
+
+  hits.sort((a, b) => a.start.compareTo(b.start));
+  return hits;
+}
+
+_ParsedRange _parseRangeValue(String raw, DateTime nowB) {
+  final date = _findDate(raw, nowB);
+  final times = _findTimes(raw);
+  return _ParsedRange(
+    date: date?.date,
+    start: times.isNotEmpty ? times.first : null,
+    end: times.length > 1 ? times[1] : null,
+  );
+}
+
+String _formatNumber(num value) {
+  if (value == value.roundToDouble()) return value.round().toString();
+  return value
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+}
+
+/// 把“3 / 3分钟 / 1小时30分钟 / 半小时”转成分钟数；无法识别返回 null。
+num? _parseMinutes(String raw) {
+  var text = raw.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '');
+  if (text.isEmpty) return null;
+  text = text
+      .replaceAll('大约', '')
+      .replaceAll('大概', '')
+      .replaceAll('约', '')
+      .replaceAll('半小时', '30分钟');
+  final direct = num.tryParse(text);
+  if (direct != null) return direct < 0 ? null : direct;
+
+  final unitPattern = RegExp(
+    r'(\d+(?:\.\d+)?)(个小时|小时|hrs|hr|h|分钟|mins|min|分|秒钟|秒|s|时)',
+  );
+  var total = 0.0;
+  var found = false;
+  for (final m in unitPattern.allMatches(text)) {
+    final value = double.parse(m.group(1)!);
+    final unit = m.group(2)!;
+    found = true;
+    if (unit == '个小时' || unit == '小时' || unit == 'hrs' || unit == 'hr' || unit == 'h' || unit == '时') {
+      total += value * 60;
+    } else if (unit == '秒钟' || unit == '秒' || unit == 's') {
+      total += value / 60;
+    } else {
+      total += value;
+    }
+  }
+  if (!found || total < 0) return null;
+  final rounded = (total * 100).round() / 100;
+  return rounded == rounded.roundToDouble() ? rounded.round() : rounded;
+}
+
+String? _matchOption(SheetField field, String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
+  for (final option in field.options) {
+    if (option == trimmed) return option;
+  }
+  String compact(String s) => s.replaceAll(RegExp(r'\s+'), '');
+  for (final option in field.options) {
+    if (compact(option) == compact(trimmed)) return option;
+  }
+  return null;
+}
+
+/// 解析一条故障消息。所有日期时间按北京时间处理；[now] 是绝对时刻，默认当前时间。
+ParseOutcome parseFaultMessage(String input, SheetSchema schema, {DateTime? now}) {
+  final text = _normalize(input);
+  final nowB = beijingWall(now ?? DateTime.now());
+  final raw = <String, String>{};
+  final notes = <String>[];
+
+  if (text.trim().isEmpty) {
+    return const ParseOutcome({}, []);
+  }
+
+  final matches = <RegExpMatch>[];
+  for (final m in _labelPattern.allMatches(text)) {
+    if (_isBoundaryBefore(text, m.start)) matches.add(m);
+  }
+  for (var i = 0; i < matches.length; i++) {
+    final m = matches[i];
+    final canonical = _aliasToCanonical[m.group(1)!];
+    if (canonical == null) continue;
+    final end = i + 1 < matches.length ? matches[i + 1].start : text.length;
+    final value = _cleanValue(text.substring(m.end, end));
+    if (value.isEmpty) {
+      raw.remove(canonical);
+    } else {
+      raw[canonical] = value;
+    }
+  }
+
+  if (raw.isEmpty) {
+    return const ParseOutcome({}, [
+      '没有识别到故障字段。请使用“故障时间：19:11-19:14”这样的“字段：内容”格式。',
+    ]);
+  }
+
+  final values = <String, String>{};
+  final dateFieldId = _fieldIdFor(schema, '日期');
+  final startFieldId = _fieldIdFor(schema, '开始时间');
+  final endFieldId = _fieldIdFor(schema, '结束时间');
+  final downtimeId = _fieldIdFor(schema, '停机时间');
+  final lineStopId = _fieldIdFor(schema, '停线时间');
+
+  final range = raw['故障时间'] != null ? _parseRangeValue(raw['故障时间']!, nowB) : null;
+  final startParsed = raw['开始时间'] != null ? _parseRangeValue(raw['开始时间']!, nowB) : null;
+  final endParsed = raw['结束时间'] != null ? _parseRangeValue(raw['结束时间']!, nowB) : null;
+  final explicitDate = raw['日期'] != null ? _findDate(raw['日期']!, nowB)?.date : null;
+
+  final startTime = startParsed?.start ?? range?.start;
+  final endTime = endParsed?.start ?? range?.end;
+  DateTime? baseDate = explicitDate ?? range?.date ?? startParsed?.date ?? endParsed?.date;
+  var inferredDate = false;
+
+  if (baseDate == null) {
+    baseDate = DateTime.utc(nowB.year, nowB.month, nowB.day);
+    inferredDate = true;
+  }
+
+  DateTime? startWall;
+  if (startTime != null) {
+    final startDate = explicitDate ?? startParsed?.date ?? baseDate;
+    startWall = DateTime.utc(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+      startTime.hour,
+      startTime.minute,
+    );
+  }
+  DateTime? endWall;
+  if (endTime != null) {
+    final endDate = explicitDate ?? endParsed?.date ?? baseDate;
+    endWall = DateTime.utc(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+      endTime.hour,
+      endTime.minute,
+    );
+  }
+
+  var rolledBack = false;
+  if (inferredDate) {
+    final candidate = startWall ?? endWall;
+    if (candidate != null && candidate.isAfter(nowB)) {
+      baseDate = baseDate.subtract(const Duration(days: 1));
+      rolledBack = true;
+      if (startTime != null) {
+        startWall = DateTime.utc(
+          baseDate.year,
+          baseDate.month,
+          baseDate.day,
+          startTime.hour,
+          startTime.minute,
+        );
+      }
+      if (endTime != null) {
+        endWall = DateTime.utc(
+          baseDate.year,
+          baseDate.month,
+          baseDate.day,
+          endTime.hour,
+          endTime.minute,
+        );
+      }
+    }
+  }
+
+  if (startWall != null && endWall != null && endWall.isBefore(startWall)) {
+    endWall = endWall.add(const Duration(days: 1));
+    notes.add('结束时间早于开始时间，已按跨天处理，请核对');
+  }
+
+  final dateWall = startWall ?? endWall ?? baseDate;
+  if (dateFieldId != null) {
+    values[dateFieldId] = beijingEpochMs(
+      DateTime.utc(dateWall.year, dateWall.month, dateWall.day),
+    ).toString();
+  }
+  if (startWall != null && startFieldId != null) {
+    values[startFieldId] = beijingEpochMs(startWall).toString();
+  }
+  if (endWall != null && endFieldId != null) {
+    values[endFieldId] = beijingEpochMs(endWall).toString();
+  }
+
+  if (startTime != null && endTime != null && startWall != null && endWall != null) {
+    if (!raw.containsKey('停机时间') && downtimeId != null) {
+      final auto = endWall.difference(startWall).inMinutes;
+      values[downtimeId] = auto.toString();
+      notes.add('停机时间未填写，已按起止时间自动计算为 $auto 分钟（可修改）');
+    }
+    if (!raw.containsKey('停线时间') && lineStopId != null) {
+      final auto = endWall.difference(startWall).inMinutes;
+      values[lineStopId] = auto.toString();
+      notes.add('停线时间未填写，已按起止时间自动计算为 $auto 分钟（可修改）');
+    }
+  }
+
+  for (final title in const ['停机时间', '停线时间']) {
+    final rawValue = raw[title];
+    if (rawValue == null) continue;
+    final fieldId = _fieldIdFor(schema, title);
+    if (fieldId == null) continue;
+    final minutes = _parseMinutes(rawValue);
+    if (minutes != null) {
+      values[fieldId] = _formatNumber(minutes);
+    } else {
+      notes.add('“$title”的值“$rawValue”无法识别为分钟数，请手动填写');
+    }
+  }
+
+  for (final title in const ['设备名称', '故障现象描述', '故障原因分析', '临时措施', '长久对策']) {
+    final rawValue = raw[title];
+    if (rawValue == null) continue;
+    final fieldId = _fieldIdFor(schema, title);
+    if (fieldId != null) values[fieldId] = rawValue;
+  }
+
+  for (final title in const ['区域', '设备类型', '备品备件更换情况', '状态']) {
+    final rawValue = raw[title];
+    if (rawValue == null) continue;
+    final field = schema.findByTitle(title) ??
+        (() {
+          for (final alternate in _schemaTitleFallbacks[title] ?? const <String>[]) {
+            final hit = schema.findByTitle(alternate);
+            if (hit != null) return hit;
+          }
+          return null;
+        })();
+    if (field == null) continue;
+    if (field.options.isEmpty) {
+      notes.add('“$title”在表格中还没有可选项，已跳过“$rawValue”，请手动选择或留空');
+      continue;
+    }
+    final matched = _matchOption(field, rawValue);
+    if (matched == null) {
+      notes.add('“$rawValue”不在“$title”的可选项中，已忽略，请手动选择');
+    } else {
+      values[field.id] = matched;
+    }
+  }
+
+  if (raw['维修人员'] != null) {
+    final field = schema.findByTitle('维修人员');
+    if (field != null) values[field.id] = raw['维修人员']!;
+  }
+
+  if (inferredDate) {
+    final label = formatDateMs(beijingEpochMs(DateTime.utc(dateWall.year, dateWall.month, dateWall.day)));
+    notes.add(
+      '未识别到故障日期，已默认 $label（按最近已发生的${rolledBack ? '昨天' : '今天'}），请核对',
+    );
+  }
+  if (startTime == null) notes.add('未识别到开始时间，可手动选择');
+  if (endTime == null) notes.add('未识别到结束时间，可手动选择');
+
+  return ParseOutcome(values, notes);
+}

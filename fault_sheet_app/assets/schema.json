@@ -1,0 +1,74 @@
+{
+  "schema": {
+    "f04Gwj": {
+      "title": "日期",
+      "type": "date_time"
+    },
+    "fp2hJg": {
+      "title": "区域",
+      "type": "single_select",
+      "enum": [
+        "清漆外喷站",
+        "测试文本"
+      ]
+    },
+    "faFm99": {
+      "title": "设备类型",
+      "type": "single_select",
+      "enum": [
+        "188号撬在入口滑移154mm",
+        "测试文本"
+      ]
+    },
+    "fjIJ4G": {
+      "title": "设备名称",
+      "type": "text"
+    },
+    "fz6U8o": {
+      "title": "开始时间",
+      "type": "date_time"
+    },
+    "fKafFg": {
+      "title": "结束时间",
+      "type": "date_time"
+    },
+    "fUcuaX": {
+      "title": "停机时间",
+      "type": "number"
+    },
+    "fK7zEe": {
+      "title": "停线时间",
+      "type": "number"
+    },
+    "fA8Sm6": {
+      "title": "故障现象描述",
+      "type": "text"
+    },
+    "fU0IPS": {
+      "title": "故障原因分析",
+      "type": "text"
+    },
+    "fKWCvw": {
+      "title": "临时措施",
+      "type": "text"
+    },
+    "fHMspF": {
+      "title": "备品备件更换情况",
+      "type": "single_select",
+      "enum": []
+    },
+    "f5eg84": {
+      "title": "维修人员",
+      "type": "user"
+    },
+    "f8KZpZ": {
+      "title": "状态",
+      "type": "single_select",
+      "enum": []
+    },
+    "fq0OTc": {
+      "title": "长久对策",
+      "type": "text"
+    }
+  }
+}
