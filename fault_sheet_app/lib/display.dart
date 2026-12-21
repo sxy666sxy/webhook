@@ -1,3 +1,4 @@
+import 'choices.dart';
 import 'models.dart';
 
 /// 把内部存储值显示成人类可读的文本。
@@ -12,20 +13,39 @@ String displayFieldValue(SheetField field, String raw) {
   if (field.isNumber && (field.title == '停机时间' || field.title == '停线时间')) {
     return '$value 分钟';
   }
+  if (field.isMultiSelect || isCustomChoiceTitle(field.title)) {
+    final decoded = decodeChoiceList(value);
+    if (decoded != null) return decoded.join('、');
+  }
   return value;
 }
 
-String _valueByTitle(SheetSchema schema, Map<String, String> values, String title) {
+String _valueByTitle(
+    SheetSchema schema, Map<String, String> values, String title) {
   final field = schema.findByTitle(title);
   if (field == null) return '';
   return values[field.id] ?? '';
 }
 
-/// 写入记录卡片的主标题，如“清漆外喷站 · 188号撬在入口滑移154mm”。
+String _displayByTitle(
+  SheetSchema schema,
+  Map<String, String> values,
+  String title,
+) {
+  final field = schema.findByTitle(title);
+  if (field == null) return '';
+  final raw = values[field.id] ?? '';
+  if (raw.trim().isEmpty) return '';
+  return displayFieldValue(field, raw);
+}
+
+/// 写入记录卡片的主标题，优先使用设备名称，旧数据没有设备名称时回退到区域。
 String historyTitle(SheetSchema schema, Map<String, String> values) {
-  final area = _valueByTitle(schema, values, '区域').trim();
+  final equipment = _displayByTitle(schema, values, '设备名称').trim();
+  final legacyArea = _displayByTitle(schema, values, '区域').trim();
+  final scene = equipment.isNotEmpty ? equipment : legacyArea;
   final phenomenon = _valueByTitle(schema, values, '故障现象描述').trim();
-  final parts = [area, phenomenon].where((e) => e.isNotEmpty).toList();
+  final parts = [scene, phenomenon].where((e) => e.isNotEmpty).toList();
   if (parts.isNotEmpty) return parts.join(' · ');
   for (final field in schema.fields) {
     final value = (values[field.id] ?? '').trim();
@@ -62,6 +82,7 @@ List<MapEntry<String, String>> summaryEntries(
   Map<String, String> values,
 ) {
   const order = [
+    '设备名称',
     '区域',
     '故障现象描述',
     '日期',

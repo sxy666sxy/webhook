@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:fault_sheet/choices.dart';
 import 'package:fault_sheet/controller.dart';
 import 'package:fault_sheet/models.dart';
 import 'package:fault_sheet/webhook.dart';
@@ -29,7 +30,9 @@ void main() {
     final controller = AppController(
       prefs: prefs,
       defaultSchemaJson: schemaJson,
-      sender: ({required String webhookUrl, required Map<String, dynamic> values}) async {
+      sender: (
+          {required String webhookUrl,
+          required Map<String, dynamic> values}) async {
         capturedUrl = webhookUrl;
         capturedValues = values;
         return const WebhookResponse(errcode: 0, errmsg: 'ok', raw: {});
@@ -39,7 +42,8 @@ void main() {
     controller.setWebhookUrl(_validUrl);
     controller.parseMessage(_sampleMessage);
     expect(controller.showPreview, isTrue);
-    expect(controller.values['fp2hJg'], '清漆外喷站');
+    expect(controller.values['fjIJ4G'], '清漆外喷站');
+    expect(controller.values['fp2hJg'], isNull);
     expect(controller.values['fUcuaX'], '3');
     expect(controller.values['fK7zEe'], '3');
     expect(controller.notes, isNotEmpty);
@@ -49,9 +53,8 @@ void main() {
     expect(result.entry, isNotNull);
     expect(capturedUrl, _validUrl);
     expect(capturedValues!['f04Gwj'], '1797696000000');
-    expect(capturedValues!['fp2hJg'], [
-      {'text': '清漆外喷站'},
-    ]);
+    expect(capturedValues!['fjIJ4G'], '清漆外喷站');
+    expect(capturedValues!.containsKey('fp2hJg'), isFalse);
     expect(capturedValues!['fUcuaX'], 3);
     expect(capturedValues!['fK7zEe'], 3);
     expect(capturedValues!.containsKey('faFm99'), isFalse);
@@ -74,7 +77,9 @@ void main() {
     final controller = AppController(
       prefs: prefs,
       defaultSchemaJson: schemaJson,
-      sender: ({required String webhookUrl, required Map<String, dynamic> values}) async {
+      sender: (
+          {required String webhookUrl,
+          required Map<String, dynamic> values}) async {
         return const WebhookResponse(
           errcode: 2023010,
           errmsg: 'invalid single select value',
@@ -86,12 +91,93 @@ void main() {
     controller.parseMessage(_sampleMessage);
     final result = await controller.submit();
     expect(result.success, isFalse);
-    expect(result.error, contains('不在表格预留的选项里'));
-    expect(controller.lastError, contains('不在表格预留的选项里'));
+    expect(result.error, contains('智能表格预设的选项里'));
+    expect(controller.lastError, contains('智能表格预设的选项里'));
     expect(controller.history, hasLength(1));
     expect(controller.history.first.success, isFalse);
     expect(controller.history.first.errcode, 2023010);
     expect(controller.isSubmitting, isFalse);
+  });
+
+  test('自定义选项保存并用于解析、选择、提交，重启后仍保留', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic>? capturedValues;
+    final controller = AppController(
+      prefs: prefs,
+      defaultSchemaJson: schemaJson,
+      sender: (
+          {required String webhookUrl,
+          required Map<String, dynamic> values}) async {
+        capturedValues = values;
+        return const WebhookResponse(errcode: 0, errmsg: 'ok', raw: {});
+      },
+    );
+    controller.setWebhookUrl(_validUrl);
+    controller.updateChoice(
+      '状态',
+      FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['待处理', '处理中', '已完成'],
+      ),
+    );
+    final status = controller.schema.findById('f8KZpZ')!;
+    expect(
+      controller.choiceFor(status)!.isMultiple,
+      isFalse,
+      reason: '智能表格的列是单选时，自定义配置自动降为单选',
+    );
+    controller.updateChoice(
+      '维修人员',
+      FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['zhangsan', '张三', '李四'],
+      ),
+    );
+    controller.parseMessage(
+      '故障线体：清漆外喷站\n状态：已完成\n维修人员：zhangsan、张三',
+    );
+    expect(controller.values['f8KZpZ'], '已完成');
+    expect(decodeChoiceList(controller.values['f5eg84']!), ['zhangsan', '张三']);
+
+    controller.toggleChoice('f8KZpZ', '处理中');
+    controller.toggleChoice('f5eg84', '张三');
+    controller.toggleChoice('f5eg84', '李四');
+    expect(controller.values['f8KZpZ'], '处理中');
+    expect(decodeChoiceList(controller.values['f5eg84']!), ['zhangsan', '李四']);
+
+    final result = await controller.submit();
+    expect(result.success, isTrue);
+    expect(capturedValues!['f8KZpZ'], [
+      {'text': '处理中'},
+    ]);
+    expect(capturedValues!['f5eg84'], [
+      {'user_id': 'zhangsan'},
+      '李四',
+    ]);
+
+    final restored = AppController(prefs: prefs, defaultSchemaJson: schemaJson);
+    expect(
+      restored.choiceFor(restored.schema.findById('f8KZpZ')!)!.options,
+      ['待处理', '处理中', '已完成'],
+    );
+    expect(
+      restored.choiceFor(restored.schema.findById('f5eg84')!)!.isMultiple,
+      isTrue,
+    );
+    restored.resetSchema();
+    expect(
+      restored.choiceFor(restored.schema.findById('f8KZpZ')!)!.options,
+      ['待处理', '处理中', '已完成'],
+      reason: '恢复默认表结构不会丢失自定义选项',
+    );
+    expect(
+      () => restored.updateChoice(
+        '状态',
+        FieldChoiceConfig(mode: ChoiceMode.single, options: const []),
+      ),
+      throwsArgumentError,
+    );
   });
 
   test('网络异常转为可读错误并记录失败历史', () async {
@@ -100,7 +186,9 @@ void main() {
     final controller = AppController(
       prefs: prefs,
       defaultSchemaJson: schemaJson,
-      sender: ({required String webhookUrl, required Map<String, dynamic> values}) async {
+      sender: (
+          {required String webhookUrl,
+          required Map<String, dynamic> values}) async {
         throw const WebhookException('无法连接企业微信，请检查网络后重试');
       },
     );
@@ -121,7 +209,9 @@ void main() {
     final controller = AppController(
       prefs: prefs,
       defaultSchemaJson: schemaJson,
-      sender: ({required String webhookUrl, required Map<String, dynamic> values}) async {
+      sender: (
+          {required String webhookUrl,
+          required Map<String, dynamic> values}) async {
         called = true;
         return const WebhookResponse(errcode: 0, errmsg: 'ok', raw: {});
       },
@@ -139,7 +229,8 @@ void main() {
   test('手动改过的停机时间在调整起止时间后仍保留，自动值会重算', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final controller = AppController(prefs: prefs, defaultSchemaJson: schemaJson);
+    final controller =
+        AppController(prefs: prefs, defaultSchemaJson: schemaJson);
     controller.parseMessage(_sampleMessage);
     expect(controller.autoFilled.contains('fUcuaX'), isTrue);
     expect(controller.autoFilled.contains('fK7zEe'), isTrue);
@@ -156,7 +247,8 @@ void main() {
   test('只改日期时，起止时间整体平移相同天数', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final controller = AppController(prefs: prefs, defaultSchemaJson: schemaJson);
+    final controller =
+        AppController(prefs: prefs, defaultSchemaJson: schemaJson);
     controller.parseMessage(_sampleMessage);
     final oldStart = controller.values['fz6U8o']!;
     final oldEnd = controller.values['fKafFg']!;
@@ -182,7 +274,8 @@ void main() {
   test('清除开始时间会同时清掉自动计算的停机/停线时间', () async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final controller = AppController(prefs: prefs, defaultSchemaJson: schemaJson);
+    final controller =
+        AppController(prefs: prefs, defaultSchemaJson: schemaJson);
     controller.parseMessage(_sampleMessage);
     controller.clearField('fz6U8o');
     expect(controller.values.containsKey('fz6U8o'), isFalse);

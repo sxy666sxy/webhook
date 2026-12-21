@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'choices.dart';
 import 'controller.dart';
 import 'display.dart';
 import 'models.dart';
@@ -532,9 +533,8 @@ class _EntryPageState extends State<EntryPage> {
       final dateId = controller.fieldIdByTitle('日期');
       final dateMs =
           dateId == null ? null : int.tryParse(controller.values[dateId] ?? '');
-      initial = dateMs != null
-          ? beijingFromMs(dateMs)
-          : beijingWall(DateTime.now());
+      initial =
+          dateMs != null ? beijingFromMs(dateMs) : beijingWall(DateTime.now());
     }
     final picked = await showDatePicker(
       context: context,
@@ -562,9 +562,8 @@ class _EntryPageState extends State<EntryPage> {
       final dateId = controller.fieldIdByTitle('日期');
       final dateMs =
           dateId == null ? null : int.tryParse(controller.values[dateId] ?? '');
-      final base = dateMs != null
-          ? beijingFromMs(dateMs)
-          : beijingWall(DateTime.now());
+      final base =
+          dateMs != null ? beijingFromMs(dateMs) : beijingWall(DateTime.now());
       final clock = beijingWall(DateTime.now());
       initial = DateTime.utc(
         base.year,
@@ -615,7 +614,8 @@ class _EntryPageState extends State<EntryPage> {
         children: [
           const Row(
             children: [
-              _IconBadge(icon: Icons.edit_note_rounded, color: AppColors.primary),
+              _IconBadge(
+                  icon: Icons.edit_note_rounded, color: AppColors.primary),
               SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -623,7 +623,8 @@ class _EntryPageState extends State<EntryPage> {
                   children: [
                     Text(
                       '粘贴故障消息',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                     ),
                     SizedBox(height: 2),
                     Text(
@@ -667,7 +668,8 @@ class _EntryPageState extends State<EntryPage> {
                     icon: const Icon(Icons.content_paste_go_rounded, size: 19),
                     label: const Text(
                       '粘贴并解析',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -814,7 +816,7 @@ class _EntryPageState extends State<EntryPage> {
       '基本信息': ['区域', '设备类型', '设备名称'],
       '时间与时长': ['日期', '开始时间', '结束时间', '停机时间', '停线时间'],
       '故障与处置': ['故障现象描述', '故障原因分析', '临时措施', '长久对策'],
-      '其他信息': ['备品备件更换情况', '维修人员', '状态'],
+      '其他信息': ['备品备件更换情况', '备品备件使用情况', '维修人员', '状态'],
     };
     const icons = <String, IconData>{
       '基本信息': Icons.info_outline_rounded,
@@ -1055,6 +1057,14 @@ class _FieldEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final value = controller.values[field.id] ?? '';
+    final choice = controller.choiceFor(field);
+    if (choice != null) {
+      return _ChoiceFieldEditor(
+        controller: controller,
+        field: field,
+        config: choice,
+      );
+    }
 
     if (field.isSingleSelect) {
       if (field.options.isEmpty) {
@@ -1227,8 +1237,7 @@ class _FieldEditor extends StatelessWidget {
       initialValue: value,
       minLines: multiline ? 2 : 1,
       maxLines: multiline ? 4 : 1,
-      keyboardType:
-          multiline ? TextInputType.multiline : TextInputType.text,
+      keyboardType: multiline ? TextInputType.multiline : TextInputType.text,
       textInputAction:
           multiline ? TextInputAction.newline : TextInputAction.done,
       onChanged: (newValue) => controller.setValue(field.id, newValue),
@@ -1237,6 +1246,542 @@ class _FieldEditor extends StatelessWidget {
         labelText: field.title,
         hintText: _fieldHints[field.title],
         alignLabelWithHint: multiline,
+      ),
+    );
+  }
+}
+
+Future<void> _openChoiceEditor(
+  BuildContext context,
+  AppController controller,
+  SheetField field,
+) async {
+  final initial = controller.choiceFor(field);
+  if (initial == null) return;
+  final result = await showDialog<FieldChoiceConfig>(
+    context: context,
+    builder: (_) => _ChoiceEditorDialog(field: field, initial: initial),
+  );
+  if (result == null || !context.mounted) return;
+  controller.updateChoice(field.title, result);
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text('“${field.title}”的选项已保存'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+}
+
+/// 可自定义选项字段的输入控件：单选下拉或（本地允许时）多选 Chip 组。
+class _ChoiceFieldEditor extends StatelessWidget {
+  final AppController controller;
+  final SheetField field;
+  final FieldChoiceConfig config;
+
+  const _ChoiceFieldEditor({
+    required this.controller,
+    required this.field,
+    required this.config,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = controller.values[field.id] ?? '';
+    final selectedSingle = config.options.contains(raw) ? raw : '';
+    final selectedMulti = config.isMultiple
+        ? selectedChoiceOptions(raw, config.options)
+        : const <String>[];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      field.title,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.09),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      config.mode.label,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            TextButton.icon(
+              onPressed: () => _openChoiceEditor(context, controller, field),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              icon: const Icon(Icons.tune_rounded, size: 16),
+              label: const Text('编辑选项', style: TextStyle(fontSize: 12.5)),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (config.options.isEmpty)
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _openChoiceEditor(context, controller, field),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF7F9F8),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE3EAE8)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.add_circle_outline_rounded,
+                      size: 18, color: AppColors.primary),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '还没有可选项，点击这里添加或编辑',
+                      style: TextStyle(fontSize: 13, color: AppColors.muted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (config.isMultiple)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAF9),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 2,
+              children: [
+                for (final option in config.options)
+                  FilterChip(
+                    label: Text(option),
+                    selected: selectedMulti.contains(option),
+                    onSelected: (_) =>
+                        controller.toggleChoice(field.id, option),
+                    showCheckmark: true,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    selectedColor: AppColors.primary.withValues(alpha: 0.14),
+                    checkmarkColor: AppColors.primary,
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      color: selectedMulti.contains(option)
+                          ? AppColors.primaryDeep
+                          : AppColors.ink,
+                      fontWeight: selectedMulti.contains(option)
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                    ),
+                  ),
+              ],
+            ),
+          )
+        else
+          InputDecorator(
+            decoration: const InputDecoration(
+              contentPadding: EdgeInsets.fromLTRB(12, 6, 8, 6),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: selectedSingle,
+                isExpanded: true,
+                isDense: true,
+                icon: const Icon(Icons.expand_more_rounded),
+                style: const TextStyle(
+                  fontSize: 14.2,
+                  color: AppColors.ink,
+                  fontWeight: FontWeight.w500,
+                ),
+                items: [
+                  const DropdownMenuItem<String>(
+                    value: '',
+                    child: Text(
+                      '未选择（留空）',
+                      style: TextStyle(color: Color(0xFF8D9D99)),
+                    ),
+                  ),
+                  ...config.options.map(
+                    (option) => DropdownMenuItem<String>(
+                      value: option,
+                      child: Text(option, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                ],
+                onChanged: (selected) =>
+                    controller.setValue(field.id, selected ?? ''),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _ChoiceEditorDialog extends StatefulWidget {
+  final SheetField field;
+  final FieldChoiceConfig initial;
+
+  const _ChoiceEditorDialog({required this.field, required this.initial});
+
+  @override
+  State<_ChoiceEditorDialog> createState() => _ChoiceEditorDialogState();
+}
+
+class _ChoiceEditorDialogState extends State<_ChoiceEditorDialog> {
+  late ChoiceMode _mode;
+  late List<TextEditingController> _controllers;
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _mode = widget.initial.mode;
+    _controllers = _buildControllers(widget.initial.options);
+  }
+
+  List<TextEditingController> _buildControllers(List<String> options) {
+    final values = options.isEmpty ? const [''] : options;
+    return values.map((e) => TextEditingController(text: e)).toList();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _restoreSchemaOptions() {
+    final old = _controllers;
+    setState(() {
+      _controllers = _buildControllers(widget.field.options);
+      _mode = defaultChoiceMode(widget.field.type);
+    });
+    for (final controller in old) {
+      controller.dispose();
+    }
+  }
+
+  void _addOption() {
+    setState(() => _controllers.add(TextEditingController()));
+  }
+
+  void _removeOption(int index) {
+    final removed = _controllers.removeAt(index);
+    setState(() {});
+    removed.dispose();
+  }
+
+  void _save() {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final options = <String>[];
+    final seen = <String>{};
+    for (final controller in _controllers) {
+      final value = controller.text.trim();
+      if (value.isNotEmpty && seen.add(value)) options.add(value);
+    }
+    Navigator.of(context).pop(FieldChoiceConfig(mode: _mode, options: options));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canMultiple = canUseMultipleChoice(widget.field.type);
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 0),
+      contentPadding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '编辑选项 · ${widget.field.title}',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '表格列类型：${widget.field.typeLabel}',
+            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.field.type == 'single_select')
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF7E6),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    '智能表格中这一列是单选，只能选择一个值。需要多选时，请先在智能表格里把该列改为多选，再导入表结构。',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.warning,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              if (widget.field.type == 'single_select')
+                const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '选择方式',
+                      style:
+                          TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  SegmentedButton<ChoiceMode>(
+                    segments: [
+                      const ButtonSegment<ChoiceMode>(
+                        value: ChoiceMode.single,
+                        label: Text('单选'),
+                        icon:
+                            Icon(Icons.radio_button_checked_rounded, size: 16),
+                      ),
+                      ButtonSegment<ChoiceMode>(
+                        value: ChoiceMode.multiple,
+                        label: const Text('多选'),
+                        icon: const Icon(Icons.checklist_rounded, size: 16),
+                        enabled: canMultiple,
+                      ),
+                    ],
+                    selected: {_mode},
+                    onSelectionChanged: (selection) {
+                      setState(() => _mode = selection.first);
+                    },
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ],
+              ),
+              if (!canMultiple)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    '当前列类型只允许单选。',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              const Text(
+                '选项文字',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+              Form(
+                key: _formKey,
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _controllers.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                key: ObjectKey(_controllers[i]),
+                                controller: _controllers[i],
+                                textInputAction: TextInputAction.done,
+                                style: const TextStyle(fontSize: 14),
+                                decoration: InputDecoration(
+                                  hintText: '输入第 ${i + 1} 个选项',
+                                  isDense: true,
+                                ),
+                                validator: (value) {
+                                  final text = value?.trim() ?? '';
+                                  if (text.isEmpty) return '请输入选项文字';
+                                  var count = 0;
+                                  for (final controller in _controllers) {
+                                    if (controller.text.trim() == text) count++;
+                                  }
+                                  if (count > 1) return '选项不能重复';
+                                  return null;
+                                },
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4, top: 4),
+                              child: IconButton(
+                                tooltip: '删除这个选项',
+                                icon: const Icon(Icons.delete_outline_rounded,
+                                    size: 20),
+                                onPressed: _controllers.length == 1
+                                    ? null
+                                    : () => _removeOption(i),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: TextButton.icon(
+                          onPressed: _addOption,
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('添加选项'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 2),
+              const Text(
+                '自定义选项只保存在本机，用来纠正自动填写，不会修改企业微信表格。Webhook 只接受表格对应列中已经配置的选项；如写入时提示不在预设选项里，请先在智能表格中配置该选项，再重新导入表结构。',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: AppColors.muted,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 6),
+            ],
+          ),
+        ),
+      ),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      actions: [
+        TextButton(
+          onPressed: _restoreSchemaOptions,
+          child: const Text('用表格选项'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('保存选项')),
+      ],
+    );
+  }
+}
+
+class _ChoiceSummaryTile extends StatelessWidget {
+  final AppController controller;
+  final SheetField field;
+
+  const _ChoiceSummaryTile({required this.controller, required this.field});
+
+  @override
+  Widget build(BuildContext context) {
+    final config = controller.choiceFor(field);
+    if (config == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        field.title,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.09),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        config.mode.label,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  config.options.isEmpty
+                      ? '还没有选项，点击“编辑”添加'
+                      : config.options.join(' / '),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: config.options.isEmpty
+                        ? AppColors.warning
+                        : AppColors.muted,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            onPressed: () => _openChoiceEditor(context, controller, field),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              minimumSize: const Size(0, 34),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text('编辑', style: TextStyle(fontSize: 12.5)),
+          ),
+        ],
       ),
     );
   }
@@ -1363,7 +1908,8 @@ class _HowItWorks extends StatelessWidget {
         children: [
           const Row(
             children: [
-              _IconBadge(icon: Icons.grid_view_rounded, color: AppColors.primary),
+              _IconBadge(
+                  icon: Icons.grid_view_rounded, color: AppColors.primary),
               SizedBox(width: 10),
               Text(
                 '三步写入',
@@ -1625,8 +2171,7 @@ class _HistoryCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(999),
@@ -1667,7 +2212,8 @@ class _HistoryCard extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Icon(Icons.schedule_rounded, size: 14, color: AppColors.muted),
+              const Icon(Icons.schedule_rounded,
+                  size: 14, color: AppColors.muted),
               const SizedBox(width: 4),
               Text(
                 formatDateTimeMs(entry.timestampMs),
@@ -1782,7 +2328,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 maxLines: 12,
                 style: const TextStyle(fontSize: 12.5, height: 1.4),
                 decoration: const InputDecoration(
-                  hintText: '{\n  "schema": {\n    "f04Gwj": {\n      "title": "日期",\n      "type": "date_time"\n    }\n  }\n}',
+                  hintText:
+                      '{\n  "schema": {\n    "f04Gwj": {\n      "title": "日期",\n      "type": "date_time"\n    }\n  }\n}',
                   hintMaxLines: 10,
                 ),
               ),
@@ -2028,7 +2575,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           height: 46,
                           child: OutlinedButton.icon(
                             onPressed: _showImportDialog,
-                            icon: const Icon(Icons.file_upload_outlined, size: 18),
+                            icon: const Icon(Icons.file_upload_outlined,
+                                size: 18),
                             label: const Text(
                               '导入表结构',
                               style: TextStyle(fontSize: 13.5),
@@ -2042,7 +2590,8 @@ class _SettingsPageState extends State<SettingsPage> {
                           height: 46,
                           child: OutlinedButton.icon(
                             onPressed: _confirmResetSchema,
-                            icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                            icon:
+                                const Icon(Icons.restart_alt_rounded, size: 18),
                             label: const Text(
                               '恢复默认',
                               style: TextStyle(fontSize: 13.5),
@@ -2112,7 +2661,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${field.id}${field.isSingleSelect ? ' · 可选项：${field.options.isEmpty ? '未配置' : field.options.join(' / ')}' : ''}',
+                                  '${field.id}${field.isSingleSelect || field.isMultiSelect ? ' · 表格选项：${field.options.isEmpty ? '未配置' : field.options.join(' / ')}' : ''}',
                                   style: const TextStyle(
                                     fontSize: 11,
                                     color: AppColors.muted,
@@ -2125,6 +2674,45 @@ class _SettingsPageState extends State<SettingsPage> {
                       ],
                     ),
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const _IconBadge(
+                        icon: Icons.tune_rounded,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          '自定义选项',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '区域、设备类型、备品备件、维修人员和状态可在这里维护单选或多选的选项。选项只保存在本机，用来纠正自动填写；Webhook 仍只接受表格对应列里已经配置的选项。',
+                    style: TextStyle(
+                      fontSize: 12.3,
+                      color: AppColors.muted,
+                      height: 1.5,
+                    ),
+                  ),
+                  for (final field in controller.schema.fields.where(
+                    (field) => controller.choiceFor(field) != null,
+                  ))
+                    _ChoiceSummaryTile(controller: controller, field: field),
                 ],
               ),
             ),
@@ -2153,7 +2741,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text(
                     '· 通过企业微信智能表格官方 Webhook 新增记录。本应用无法读回、修改或删除表格内容，成功与否以企业微信返回 errcode=0 为准。\n'
                     '· 日期和时间按北京时间写入毫秒时间戳；停机时间、停线时间单位为分钟。\n'
-                    '· Webhook、自定义表结构与写入记录只保存在这台手机本地，不会进入安装包源码。\n'
+                    '· Webhook、自定义表结构、自定义选项与写入记录只保存在这台手机本地，不会进入安装包源码。\n'
                     '· 只填写需要提交的字段，空字段不会发送，不会覆盖已有记录。',
                     style: TextStyle(
                       fontSize: 12.3,
@@ -2167,7 +2755,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 16),
             const Center(
               child: Text(
-                '故障快录 · 1.0.0',
+                '故障快录 · 1.1.0',
                 style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
             ),

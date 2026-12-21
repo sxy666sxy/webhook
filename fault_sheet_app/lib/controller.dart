@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'choices.dart';
 import 'models.dart';
 import 'parser.dart';
 import 'payload.dart';
@@ -22,6 +23,7 @@ class AppController extends ChangeNotifier {
   static const String _schemaKey = 'fault_sheet.schema.v1';
   static const String _webhookKey = 'fault_sheet.webhook.v1';
   static const String _historyKey = 'fault_sheet.history.v1';
+  static const String _choicesKey = 'fault_sheet.choices.v1';
   static const int maxHistory = 100;
 
   final SharedPreferences _prefs;
@@ -39,6 +41,7 @@ class AppController extends ChangeNotifier {
   bool isSubmitting = false;
   bool showPreview = false;
   int revision = 0;
+  Map<String, FieldChoiceConfig> _customChoices = {};
 
   AppController({
     required SharedPreferences prefs,
@@ -47,7 +50,9 @@ class AppController extends ChangeNotifier {
   })  : _prefs = prefs,
         _defaultSchemaJson = defaultSchemaJson,
         _sender = sender ??
-            (({required String webhookUrl, required Map<String, dynamic> values}) =>
+            ((
+                    {required String webhookUrl,
+                    required Map<String, dynamic> values}) =>
                 sendRecord(webhookUrl: webhookUrl, values: values)) {
     final storedSchema = _prefs.getString(_schemaKey);
     try {
@@ -74,12 +79,161 @@ class AppController extends ChangeNotifier {
         history = [];
       }
     }
+    final storedChoices = _prefs.getString(_choicesKey);
+    if (storedChoices != null && storedChoices.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(storedChoices);
+        if (decoded is Map) {
+          decoded.forEach((key, value) {
+            final title = key.toString();
+            final config = FieldChoiceConfig.tryFromJson(value);
+            if (config != null && isCustomChoiceTitle(title)) {
+              _customChoices[title] = config;
+            }
+          });
+        }
+      } on FormatException {
+        _customChoices = {};
+      }
+    }
   }
 
   bool get webhookConfigured =>
       webhookUrl.trim().isNotEmpty && validateWebhookUrl(webhookUrl) == null;
 
   String? fieldIdByTitle(String title) => schema.findByTitle(title)?.id;
+
+  /// 当前字段的选择配置：有本地自定义配置时优先，否则根据表结构动态生成。
+  /// 仅对五个可自定义的字段返回非空；其它字段仍走原来的输入控件。
+  FieldChoiceConfig? choiceFor(SheetField field) {
+    if (!isCustomChoiceTitle(field.title) ||
+        !supportsCustomChoiceType(field.type)) {
+      return null;
+    }
+    final configured = _customChoices[field.title];
+    if (configured != null) return configured.normalizedForType(field.type);
+    return FieldChoiceConfig(
+      mode: defaultChoiceMode(field.type),
+      options: field.options,
+    );
+  }
+
+  /// 只包含用户显式保存过的自定义配置，供解析与写入校验使用。
+  Map<String, FieldChoiceConfig> get configuredChoices {
+    final result = <String, FieldChoiceConfig>{};
+    for (final field in schema.fields) {
+      final configured = _customChoices[field.title];
+      if (configured == null ||
+          !isCustomChoiceTitle(field.title) ||
+          !supportsCustomChoiceType(field.type)) {
+        continue;
+      }
+      result[field.title] = configured.normalizedForType(field.type);
+    }
+    return result;
+  }
+
+  void _persistChoices() {
+    _prefs.setString(
+      _choicesKey,
+      jsonEncode({
+        for (final entry in _customChoices.entries)
+          entry.key: entry.value.toJson(),
+      }),
+    );
+  }
+
+  /// 保存某个字段的自定义选项，并立即规范化当前草稿里的旧值。
+  void updateChoice(String title, FieldChoiceConfig config) {
+    SheetField? target;
+    for (final field in schema.fields) {
+      if (field.title == title) {
+        target = field;
+        break;
+      }
+    }
+    if (target == null ||
+        !isCustomChoiceTitle(title) ||
+        !supportsCustomChoiceType(target.type)) {
+      throw ArgumentError('字段“$title”不支持自定义选项');
+    }
+    final normalized = FieldChoiceConfig(
+      mode: config.mode,
+      options: config.options,
+    ).normalizedForType(target.type);
+    if (normalized.options.isEmpty) {
+      throw ArgumentError('自定义选项至少需要保留一个');
+    }
+    _customChoices[title] = normalized;
+    _persistChoices();
+    final raw = values[target.id];
+    if (raw != null) _reconcileChoiceValue(target, normalized, raw);
+    lastError = null;
+    revision++;
+    notifyListeners();
+  }
+
+  void _reconcileChoiceValue(
+    SheetField field,
+    FieldChoiceConfig config,
+    String raw,
+  ) {
+    if (raw.trim().isEmpty) return;
+    if (config.isMultiple) {
+      final candidates = decodeChoiceList(raw) ?? parseChoiceTokens(raw);
+      final matched = <String>[];
+      for (final candidate in candidates) {
+        final option = matchChoiceOption(config.options, candidate);
+        if (option != null && !matched.contains(option)) matched.add(option);
+      }
+      if (matched.isEmpty) {
+        values.remove(field.id);
+        autoFilled.remove(field.id);
+      } else {
+        values[field.id] = encodeChoiceList(matched);
+      }
+      return;
+    }
+    final decoded = decodeChoiceList(raw);
+    final candidate =
+        decoded == null ? raw.trim() : (decoded.isEmpty ? '' : decoded.first);
+    final matched = matchChoiceOption(config.options, candidate);
+    if (matched == null) {
+      values.remove(field.id);
+      autoFilled.remove(field.id);
+    } else {
+      values[field.id] = matched;
+    }
+  }
+
+  /// 切换一个多选 Chip，或在单选下拉中选中一个选项。
+  void toggleChoice(String fieldId, String option) {
+    final field = schema.findById(fieldId);
+    if (field == null) return;
+    final config = choiceFor(field);
+    if (config == null) return;
+    final matchedOption = matchChoiceOption(config.options, option);
+    if (matchedOption == null) return;
+    if (!config.isMultiple) {
+      setValue(fieldId, matchedOption);
+      return;
+    }
+    final selected =
+        selectedChoiceOptions(values[fieldId] ?? '', config.options);
+    if (selected.contains(matchedOption)) {
+      selected.remove(matchedOption);
+    } else {
+      selected.add(matchedOption);
+    }
+    if (selected.isEmpty) {
+      values.remove(fieldId);
+    } else {
+      values[fieldId] = encodeChoiceList(selected);
+    }
+    autoFilled.remove(fieldId);
+    lastError = null;
+    notifyListeners();
+  }
 
   void setWebhookUrl(String url) {
     webhookUrl = url.trim();
@@ -117,10 +271,12 @@ class AppController extends ChangeNotifier {
       clearDraft();
       return;
     }
-    final outcome = parseFaultMessage(input, schema);
+    final outcome =
+        parseFaultMessage(input, schema, choices: configuredChoices);
     final kept = <String, String>{};
     for (final entry in values.entries) {
-      if (!autoFilled.contains(entry.key) && schema.findById(entry.key) != null) {
+      if (!autoFilled.contains(entry.key) &&
+          schema.findById(entry.key) != null) {
         kept[entry.key] = entry.value;
       }
     }
@@ -203,7 +359,8 @@ class AppController extends ChangeNotifier {
   void _recalculateAutoDurations() {
     final startId = fieldIdByTitle('开始时间');
     final endId = fieldIdByTitle('结束时间');
-    final startMs = startId == null ? null : int.tryParse(values[startId] ?? '');
+    final startMs =
+        startId == null ? null : int.tryParse(values[startId] ?? '');
     final endMs = endId == null ? null : int.tryParse(values[endId] ?? '');
     for (final title in const ['停机时间', '停线时间']) {
       final id = fieldIdByTitle(title);
@@ -265,7 +422,11 @@ class AppController extends ChangeNotifier {
     }
     Map<String, dynamic> payloadValues;
     try {
-      payloadValues = buildRecordValues(schema, values);
+      payloadValues = buildRecordValues(
+        schema,
+        values,
+        choices: configuredChoices,
+      );
     } on PayloadException catch (e) {
       lastError = e.message;
       notifyListeners();

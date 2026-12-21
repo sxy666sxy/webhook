@@ -1,3 +1,4 @@
+import 'choices.dart';
 import 'models.dart';
 
 /// 解析结果：可直接写入的字段值 + 给用户看的提醒。
@@ -16,9 +17,9 @@ const Map<String, List<String>> _aliases = {
   '结束时间': ['故障结束时间', '结束时间', '截止时间'],
   '停机时间': ['停机时长', '停机分钟', '停机时间'],
   '停线时间': ['停线时长', '停线分钟', '停线时间'],
-  '区域': ['故障线体', '故障区域', '所在区域', '生产线', '线体', '产线', '区域'],
+  '区域': ['故障区域', '所在区域', '生产线', '线体', '产线', '区域'],
   '设备类型': ['故障设备类型', '设备类别', '设备类型'],
-  '设备名称': ['故障设备名称', '设备名称', '故障设备', '设备名', '设备'],
+  '设备名称': ['故障线体', '设备名称', '故障设备名称', '故障设备', '设备名', '设备'],
   '故障现象描述': [
     '故障现象描述',
     '异常现象描述',
@@ -58,6 +59,10 @@ const Map<String, List<String>> _aliases = {
     '备品备件',
     '备件情况',
     '备件更换',
+    '备品备件使用情况',
+    '备件使用情况',
+    '备品备件使用',
+    '备件使用',
   ],
   '维修人员': ['维修负责人', '维修人员', '维修人', '维修工', '处理人', '维修员'],
   '状态': ['故障状态', '处理状态', '状态'],
@@ -82,7 +87,9 @@ final RegExp _labelPattern = RegExp(
 
 const Map<String, List<String>> _schemaTitleFallbacks = {
   '日期': ['故障日期', '发生日期'],
-  '区域': ['故障线体', '线体'],
+  '区域': ['线体'],
+  '设备名称': ['故障设备名称', '故障线体'],
+  '备品备件更换情况': ['备品备件使用情况', '备件更换情况'],
   '故障现象描述': ['故障现象', '故障描述'],
   '故障原因分析': ['故障原因', '原因分析'],
   '维修人员': ['维修人', '处理人'],
@@ -114,15 +121,19 @@ bool _isBoundaryBefore(String text, int index) {
   return !RegExp(r'[A-Za-z0-9\u4e00-\u9fff]').hasMatch(previous);
 }
 
-String? _fieldIdFor(SheetSchema schema, String canonicalTitle) {
-  final direct = schema.findByTitle(canonicalTitle)?.id;
+SheetField? _fieldFor(SheetSchema schema, String canonicalTitle) {
+  final direct = schema.findByTitle(canonicalTitle);
   if (direct != null) return direct;
-  for (final alternate in _schemaTitleFallbacks[canonicalTitle] ?? const <String>[]) {
-    final id = schema.findByTitle(alternate)?.id;
-    if (id != null) return id;
+  for (final alternate
+      in _schemaTitleFallbacks[canonicalTitle] ?? const <String>[]) {
+    final field = schema.findByTitle(alternate);
+    if (field != null) return field;
   }
   return null;
 }
+
+String? _fieldIdFor(SheetSchema schema, String canonicalTitle) =>
+    _fieldFor(schema, canonicalTitle)?.id;
 
 class _DateHit {
   final DateTime date;
@@ -150,7 +161,12 @@ class _ParsedRange {
 }
 
 DateTime? _validDate(int year, int month, int day) {
-  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+  if (year < 2000 ||
+      year > 2100 ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31) {
     return null;
   }
   final date = DateTime.utc(year, month, day);
@@ -178,7 +194,8 @@ DateTime? _yearlessDate(int month, int day, DateTime nowB) {
 
 _DateHit? _findDate(String text, DateTime nowB) {
   // 1) 2026-12-20 / 2026年12月20日 / 2026.12.20 / 2026/12/20
-  final fullPattern = RegExp(r'(\d{4})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})\s*[日号]?');
+  final fullPattern =
+      RegExp(r'(\d{4})\s*[年\-/.]\s*(\d{1,2})\s*[月\-/.]\s*(\d{1,2})\s*[日号]?');
   for (final m in fullPattern.allMatches(text)) {
     final date = _validDate(
       int.parse(m.group(1)!),
@@ -191,7 +208,8 @@ _DateHit? _findDate(String text, DateTime nowB) {
   // 2) 12月20日 / 12月20号
   final monthDayPattern = RegExp(r'(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?');
   for (final m in monthDayPattern.allMatches(text)) {
-    final date = _yearlessDate(int.parse(m.group(1)!), int.parse(m.group(2)!), nowB);
+    final date =
+        _yearlessDate(int.parse(m.group(1)!), int.parse(m.group(2)!), nowB);
     if (date != null) return _DateHit(date, m.start, m.end);
   }
 
@@ -199,9 +217,13 @@ _DateHit? _findDate(String text, DateTime nowB) {
   var relativeDays = -1;
   if (text.contains('前天')) {
     relativeDays = 2;
-  } else if (text.contains('昨天') || text.contains('昨日') || text.contains('昨晚')) {
+  } else if (text.contains('昨天') ||
+      text.contains('昨日') ||
+      text.contains('昨晚')) {
     relativeDays = 1;
-  } else if (text.contains('今天') || text.contains('今日') || text.contains('今晚')) {
+  } else if (text.contains('今天') ||
+      text.contains('今日') ||
+      text.contains('今晚')) {
     relativeDays = 0;
   }
   if (relativeDays >= 0) {
@@ -212,7 +234,8 @@ _DateHit? _findDate(String text, DateTime nowB) {
   // 4) 12-20 / 12/20（排除 19:11-19:14 这类时间范围）
   final shortPattern = RegExp(r'(^|[^\d:])(\d{1,2})[/-](\d{1,2})(?=$|[^\d:])');
   for (final m in shortPattern.allMatches(text)) {
-    final date = _yearlessDate(int.parse(m.group(2)!), int.parse(m.group(3)!), nowB);
+    final date =
+        _yearlessDate(int.parse(m.group(2)!), int.parse(m.group(3)!), nowB);
     if (date != null) {
       final start = m.start + m.group(1)!.length;
       return _DateHit(date, start, m.end);
@@ -226,7 +249,8 @@ List<_TimeHit> _findTimes(String text) {
   final usedRanges = <List<int>>[];
 
   // 19:11 / 19：11 / 19:11:30（秒忽略）
-  final colonPattern = RegExp(r'(?<!\d)(\d{1,2})\s*[:：]\s*(\d{1,2})(?:\s*[:：]\s*\d{1,2})?');
+  final colonPattern =
+      RegExp(r'(?<!\d)(\d{1,2})\s*[:：]\s*(\d{1,2})(?:\s*[:：]\s*\d{1,2})?');
   for (final m in colonPattern.allMatches(text)) {
     final hour = int.parse(m.group(1)!);
     final minute = int.parse(m.group(2)!);
@@ -292,7 +316,12 @@ num? _parseMinutes(String raw) {
     final value = double.parse(m.group(1)!);
     final unit = m.group(2)!;
     found = true;
-    if (unit == '个小时' || unit == '小时' || unit == 'hrs' || unit == 'hr' || unit == 'h' || unit == '时') {
+    if (unit == '个小时' ||
+        unit == '小时' ||
+        unit == 'hrs' ||
+        unit == 'hr' ||
+        unit == 'h' ||
+        unit == '时') {
       total += value * 60;
     } else if (unit == '秒钟' || unit == '秒' || unit == 's') {
       total += value / 60;
@@ -305,21 +334,16 @@ num? _parseMinutes(String raw) {
   return rounded == rounded.roundToDouble() ? rounded.round() : rounded;
 }
 
-String? _matchOption(SheetField field, String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return null;
-  for (final option in field.options) {
-    if (option == trimmed) return option;
-  }
-  String compact(String s) => s.replaceAll(RegExp(r'\s+'), '');
-  for (final option in field.options) {
-    if (compact(option) == compact(trimmed)) return option;
-  }
-  return null;
-}
-
 /// 解析一条故障消息。所有日期时间按北京时间处理；[now] 是绝对时刻，默认当前时间。
-ParseOutcome parseFaultMessage(String input, SheetSchema schema, {DateTime? now}) {
+///
+/// [choices] 是用户在 App 内配置的自定义选项（字段标题 → 配置）。未配置的字段
+/// 继续使用表结构里的 `enum`；配置了自定义选项的字段优先使用本地选项。
+ParseOutcome parseFaultMessage(
+  String input,
+  SheetSchema schema, {
+  DateTime? now,
+  Map<String, FieldChoiceConfig> choices = const {},
+}) {
   final text = _normalize(input);
   final nowB = beijingWall(now ?? DateTime.now());
   final raw = <String, String>{};
@@ -359,14 +383,19 @@ ParseOutcome parseFaultMessage(String input, SheetSchema schema, {DateTime? now}
   final downtimeId = _fieldIdFor(schema, '停机时间');
   final lineStopId = _fieldIdFor(schema, '停线时间');
 
-  final range = raw['故障时间'] != null ? _parseRangeValue(raw['故障时间']!, nowB) : null;
-  final startParsed = raw['开始时间'] != null ? _parseRangeValue(raw['开始时间']!, nowB) : null;
-  final endParsed = raw['结束时间'] != null ? _parseRangeValue(raw['结束时间']!, nowB) : null;
-  final explicitDate = raw['日期'] != null ? _findDate(raw['日期']!, nowB)?.date : null;
+  final range =
+      raw['故障时间'] != null ? _parseRangeValue(raw['故障时间']!, nowB) : null;
+  final startParsed =
+      raw['开始时间'] != null ? _parseRangeValue(raw['开始时间']!, nowB) : null;
+  final endParsed =
+      raw['结束时间'] != null ? _parseRangeValue(raw['结束时间']!, nowB) : null;
+  final explicitDate =
+      raw['日期'] != null ? _findDate(raw['日期']!, nowB)?.date : null;
 
   final startTime = startParsed?.start ?? range?.start;
   final endTime = endParsed?.start ?? range?.end;
-  DateTime? baseDate = explicitDate ?? range?.date ?? startParsed?.date ?? endParsed?.date;
+  DateTime? baseDate =
+      explicitDate ?? range?.date ?? startParsed?.date ?? endParsed?.date;
   var inferredDate = false;
 
   if (baseDate == null) {
@@ -442,7 +471,10 @@ ParseOutcome parseFaultMessage(String input, SheetSchema schema, {DateTime? now}
     values[endFieldId] = beijingEpochMs(endWall).toString();
   }
 
-  if (startTime != null && endTime != null && startWall != null && endWall != null) {
+  if (startTime != null &&
+      endTime != null &&
+      startWall != null &&
+      endWall != null) {
     if (!raw.containsKey('停机时间') && downtimeId != null) {
       final auto = endWall.difference(startWall).inMinutes;
       values[downtimeId] = auto.toString();
@@ -478,34 +510,54 @@ ParseOutcome parseFaultMessage(String input, SheetSchema schema, {DateTime? now}
   for (final title in const ['区域', '设备类型', '备品备件更换情况', '状态']) {
     final rawValue = raw[title];
     if (rawValue == null) continue;
-    final field = schema.findByTitle(title) ??
-        (() {
-          for (final alternate in _schemaTitleFallbacks[title] ?? const <String>[]) {
-            final hit = schema.findByTitle(alternate);
-            if (hit != null) return hit;
-          }
-          return null;
-        })();
+    final field = _fieldFor(schema, title);
     if (field == null) continue;
-    if (field.options.isEmpty) {
-      notes.add('“$title”在表格中还没有可选项，已跳过“$rawValue”，请手动选择或留空');
+    final custom = choices[field.title]?.normalizedForType(field.type);
+    final availableOptions = custom?.options ?? field.options;
+    final multiple = custom?.isMultiple ?? field.isMultiSelect;
+    if (availableOptions.isEmpty) {
+      notes.add('“${field.title}”还没有可选项，已跳过“$rawValue”，请手动选择或留空');
       continue;
     }
-    final matched = _matchOption(field, rawValue);
+    final matched =
+        matchChoiceValues(availableOptions, rawValue, multiple: multiple);
     if (matched == null) {
-      notes.add('“$rawValue”不在“$title”的可选项中，已忽略，请手动选择');
+      notes.add('“$rawValue”不在“${field.title}”的可选项中，已忽略，请手动选择');
     } else {
-      values[field.id] = matched;
+      values[field.id] = multiple ? encodeChoiceList(matched) : matched.first;
     }
   }
 
   if (raw['维修人员'] != null) {
-    final field = schema.findByTitle('维修人员');
-    if (field != null) values[field.id] = raw['维修人员']!;
+    final field = _fieldFor(schema, '维修人员');
+    if (field != null) {
+      final rawValue = raw['维修人员']!;
+      final custom = choices[field.title]?.normalizedForType(field.type);
+      if (custom == null) {
+        // 未配置自定义选项时保持原有行为：接受 userid 或姓名原文，由企业微信校验。
+        values[field.id] = rawValue;
+      } else if (custom.options.isEmpty) {
+        notes.add('“${field.title}”还没有自定义选项，已保留原文，请手动选择');
+        values[field.id] = rawValue;
+      } else {
+        final matched = matchChoiceValues(
+          custom.options,
+          rawValue,
+          multiple: custom.isMultiple,
+        );
+        if (matched == null) {
+          notes.add('“$rawValue”不在“${field.title}”的可选项中，已忽略，请手动选择');
+        } else {
+          values[field.id] =
+              custom.isMultiple ? encodeChoiceList(matched) : matched.first;
+        }
+      }
+    }
   }
 
   if (inferredDate) {
-    final label = formatDateMs(beijingEpochMs(DateTime.utc(dateWall.year, dateWall.month, dateWall.day)));
+    final label = formatDateMs(beijingEpochMs(
+        DateTime.utc(dateWall.year, dateWall.month, dateWall.day)));
     notes.add(
       '未识别到故障日期，已默认 $label（按最近已发生的${rolledBack ? '昨天' : '今天'}），请核对',
     );

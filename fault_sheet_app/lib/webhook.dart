@@ -69,7 +69,7 @@ String friendlyWebhookError(int errcode, String errmsg) {
     case 2023001:
       return '字段 ID 不存在（表结构可能已变化），请刷新表结构后重试$suffix';
     case 2023010:
-      return '某个单选字段的值不在表格预留的选项里，请手动选择正确选项$suffix';
+      return '某个单选或多选字段的值不在智能表格预设的选项里，请先在智能表格对应列配置该选项（必要时重新导入表结构），再在 App 里选择正确值$suffix';
     case 2023012:
       return '要更新的记录不存在$suffix';
     case -100035:
@@ -114,20 +114,25 @@ Future<WebhookResponse> sendRecord({
     try {
       decoded = jsonDecode(body);
     } on FormatException {
-      throw WebhookException('企业微信返回了无法识别的内容（HTTP ${response.statusCode}），请检查 Webhook 地址');
+      throw WebhookException(
+          '企业微信返回了无法识别的内容（HTTP ${response.statusCode}），请检查 Webhook 地址');
     }
     if (decoded is! Map) {
-      throw WebhookException('企业微信返回了无法识别的内容（HTTP ${response.statusCode}），请检查 Webhook 地址');
+      throw WebhookException(
+          '企业微信返回了无法识别的内容（HTTP ${response.statusCode}），请检查 Webhook 地址');
     }
     final map = Map<String, dynamic>.from(decoded);
     final rawCode = map['errcode'];
-    final errcode = rawCode is num ? rawCode.toInt() : (int.tryParse('$rawCode') ?? 0);
+    final errcode =
+        rawCode is num ? rawCode.toInt() : (int.tryParse('$rawCode') ?? 0);
     final errmsg = (map['errmsg'] ?? '').toString();
 
-    if (rawCode == null && (response.statusCode < 200 || response.statusCode >= 300)) {
+    if (rawCode == null &&
+        (response.statusCode < 200 || response.statusCode >= 300)) {
       throw WebhookException('企业微信接口请求失败（HTTP ${response.statusCode}），请稍后重试');
     }
-    if (errcode == 0 && (response.statusCode < 200 || response.statusCode >= 300)) {
+    if (errcode == 0 &&
+        (response.statusCode < 200 || response.statusCode >= 300)) {
       throw WebhookException('企业微信接口请求失败（HTTP ${response.statusCode}），请稍后重试');
     }
     return WebhookResponse(errcode: errcode, errmsg: errmsg, raw: map);

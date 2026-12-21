@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fault_sheet/choices.dart';
 import 'package:fault_sheet/models.dart';
 import 'package:fault_sheet/payload.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +34,9 @@ void main() {
 
     expect(values['f04Gwj'], isA<String>());
     expect(values['f04Gwj'], '1797696000000');
-    expect(values['fp2hJg'], [{'text': '清漆外喷站'}]);
+    expect(values['fp2hJg'], [
+      {'text': '清漆外喷站'}
+    ]);
     expect(values.containsKey('faFm99'), isFalse, reason: '空字段不发送');
     expect(values['fz6U8o'], '1797765060000');
     expect(values['fKafFg'], '1797765240000');
@@ -65,7 +68,8 @@ void main() {
       ],
       'fUcuaX': 3,
     });
-    expect(jsonDecode(utf8.decode(encodeRequestBody(schema, {'fUcuaX': '3'}))), {
+    expect(
+        jsonDecode(utf8.decode(encodeRequestBody(schema, {'fUcuaX': '3'}))), {
       'add_records': [
         {
           'values': {'fUcuaX': 3},
@@ -85,22 +89,146 @@ void main() {
     );
   });
 
+  test('自定义选项可覆盖空的表格选项，多选转为 text 数组并校验取值', () {
+    const customSchema = SheetSchema([
+      SheetField(id: 'status', title: '状态', type: 'single_select'),
+      SheetField(id: 'spares', title: '备品备件更换情况', type: 'multi_select'),
+    ]);
+    final choices = <String, FieldChoiceConfig>{
+      '状态': FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['待处理', '处理中', '已完成'],
+      ),
+      '备品备件更换情况': FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['备用电机', '备用皮带'],
+      ),
+    };
+
+    final values = buildRecordValues(
+      customSchema,
+      {
+        'status': '处理中',
+        'spares': encodeChoiceList(['备用电机', '备用皮带']),
+      },
+      choices: choices,
+    );
+    expect(values['status'], [
+      {'text': '处理中'},
+    ]);
+    expect(values['spares'], [
+      {'text': '备用电机'},
+      {'text': '备用皮带'},
+    ]);
+    expect(
+      () => buildRecordValues(
+        customSchema,
+        {
+          'spares': encodeChoiceList(['备用电机', '未知备件'])
+        },
+        choices: choices,
+      ),
+      throwsA(
+        isA<PayloadException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('备品备件更换情况'), contains('未知备件'), contains('不在自定义选项中')),
+        ),
+      ),
+    );
+    expect(
+      () => buildRecordValues(
+        customSchema,
+        {
+          'status': encodeChoiceList(['待处理', '已完成'])
+        },
+        choices: choices,
+      ),
+      throwsA(
+        isA<PayloadException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('状态'), contains('智能表格中是单选列')),
+        ),
+      ),
+    );
+    expect(
+      () => buildRecordValues(
+        customSchema,
+        {'status': '处理中'},
+        choices: {
+          '状态': FieldChoiceConfig(mode: ChoiceMode.single, options: const []),
+        },
+      ),
+      throwsA(
+        isA<PayloadException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('状态'), contains('还没有自定义选项')),
+        ),
+      ),
+    );
+  });
+
+  test('自定义维修人员选项可以是多个账号或中文姓名', () {
+    const userSchema = SheetSchema([
+      SheetField(id: 'owners', title: '维修人员', type: 'user'),
+    ]);
+    final values = buildRecordValues(
+      userSchema,
+      {'owners': 'zhangsan、张三'},
+      choices: {
+        '维修人员': FieldChoiceConfig(
+          mode: ChoiceMode.multiple,
+          options: ['zhangsan', '张三'],
+        ),
+      },
+    );
+    expect(values['owners'], [
+      {'user_id': 'zhangsan'},
+      '张三',
+    ]);
+    expect(
+      () => buildRecordValues(
+        userSchema,
+        {'owners': '张三、李四'},
+        choices: {
+          '维修人员': FieldChoiceConfig(
+            mode: ChoiceMode.multiple,
+            options: ['zhangsan', '张三'],
+          ),
+        },
+      ),
+      throwsA(
+        isA<PayloadException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('维修人员'), contains('李四'), contains('不在自定义选项中')),
+        ),
+      ),
+    );
+  });
+
   test('数字、日期格式无效会阻止写入', () {
     expect(
       () => buildRecordValues(schema, {'fUcuaX': '三分钟'}),
-      throwsA(isA<PayloadException>().having((e) => e.message, 'message', contains('停机时间'))),
+      throwsA(isA<PayloadException>()
+          .having((e) => e.message, 'message', contains('停机时间'))),
     );
     expect(
       () => buildRecordValues(schema, {'fz6U8o': '2026-12-20 19:11'}),
-      throwsA(isA<PayloadException>().having((e) => e.message, 'message', contains('开始时间'))),
+      throwsA(isA<PayloadException>()
+          .having((e) => e.message, 'message', contains('开始时间'))),
     );
   });
 
   test('没有内容或字段已不存在时阻止写入', () {
-    expect(() => buildRecordValues(schema, {}), throwsA(isA<PayloadException>()));
+    expect(
+        () => buildRecordValues(schema, {}), throwsA(isA<PayloadException>()));
     expect(
       () => buildRecordValues(schema, {'not_a_field': 'x'}),
-      throwsA(isA<PayloadException>().having((e) => e.message, 'message', contains('重新解析'))),
+      throwsA(isA<PayloadException>()
+          .having((e) => e.message, 'message', contains('重新解析'))),
     );
   });
 
@@ -109,5 +237,20 @@ void main() {
     expect(restored.fields.length, schema.fields.length);
     expect(restored.findByTitle('区域')?.options, ['清漆外喷站', '测试文本']);
     expect(restored.findById('f04Gwj')?.title, '日期');
+  });
+
+  test('多选列的选项可以随 schema 导出并再次导入', () {
+    const multi = SheetSchema([
+      SheetField(
+        id: 'spares',
+        title: '备品备件更换情况',
+        type: 'multi_select',
+        options: ['备用电机', '备用皮带'],
+      ),
+    ]);
+    final restored = SheetSchema.fromJsonString(multi.toJsonString());
+    expect(restored.findById('spares')?.isMultiSelect, isTrue);
+    expect(restored.findById('spares')?.options, ['备用电机', '备用皮带']);
+    expect(restored.findById('spares')?.typeLabel, '多选');
   });
 }

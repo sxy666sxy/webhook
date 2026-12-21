@@ -14,18 +14,32 @@ void main() {
       isNull,
     );
     expect(validateWebhookUrl(''), contains('请填写'));
-    expect(validateWebhookUrl('http://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=x'), contains('https'));
-    expect(validateWebhookUrl('https://evil.example.com/cgi-bin/wedoc/smartsheet/webhook?key=x'), contains('官方'));
-    expect(validateWebhookUrl('https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook'), contains('key'));
-    expect(validateWebhookUrl('https://qyapi.weixin.qq.com/other?key=x'), contains('路径'));
+    expect(
+        validateWebhookUrl(
+            'http://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook?key=x'),
+        contains('https'));
+    expect(
+        validateWebhookUrl(
+            'https://evil.example.com/cgi-bin/wedoc/smartsheet/webhook?key=x'),
+        contains('官方'));
+    expect(
+        validateWebhookUrl(
+            'https://qyapi.weixin.qq.com/cgi-bin/wedoc/smartsheet/webhook'),
+        contains('key'));
+    expect(validateWebhookUrl('https://qyapi.weixin.qq.com/other?key=x'),
+        contains('路径'));
   });
 
   test('errcode 翻译为中文并保留 errmsg', () {
-    expect(friendlyWebhookError(40014, 'invalid webhook key'), contains('Webhook key 无效'));
-    expect(friendlyWebhookError(2023010, 'invalid option'), contains('不在表格预留的选项里'));
-    expect(friendlyWebhookError(2023001, 'field not found'), contains('字段 ID 不存在'));
+    expect(friendlyWebhookError(40014, 'invalid webhook key'),
+        contains('Webhook key 无效'));
+    expect(friendlyWebhookError(2023010, 'invalid option'),
+        contains('智能表格预设的选项里'));
+    expect(friendlyWebhookError(2023001, 'field not found'),
+        contains('字段 ID 不存在'));
     expect(friendlyWebhookError(45033, 'rate limit'), contains('频率限制'));
-    expect(friendlyWebhookError(123456, 'something'), contains('errcode 123456'));
+    expect(
+        friendlyWebhookError(123456, 'something'), contains('errcode 123456'));
   });
 
   test('sendRecord 发送 UTF-8 JSON 请求体并解析 errcode', () async {
@@ -38,12 +52,14 @@ void main() {
       contentType = request.headers.contentType?.mimeType;
       body = await utf8.decoder.bind(request).join();
       request.response.headers.contentType = ContentType.json;
-      request.response.write('{"errcode":0,"errmsg":"ok","add_records":[{"record_id":"r1"}]}');
+      request.response.write(
+          '{"errcode":0,"errmsg":"ok","add_records":[{"record_id":"r1"}]}');
       await request.response.close();
     });
     try {
       final result = await sendRecord(
-        webhookUrl: 'http://127.0.0.1:${server.port}/cgi-bin/wedoc/smartsheet/webhook?key=test',
+        webhookUrl:
+            'http://127.0.0.1:${server.port}/cgi-bin/wedoc/smartsheet/webhook?key=test',
         values: {
           'fp2hJg': [
             {'text': '清漆外喷站'},
@@ -79,7 +95,8 @@ void main() {
     server.listen((request) async {
       await request.drain<void>();
       request.response.headers.contentType = ContentType.json;
-      request.response.write('{"errcode":2023010,"errmsg":"invalid single select value"}');
+      request.response
+          .write('{"errcode":2023010,"errmsg":"invalid single select value"}');
       await request.response.close();
     });
     try {
@@ -89,7 +106,8 @@ void main() {
       );
       expect(result.errcode, 2023010);
       expect(result.errmsg, contains('invalid single select'));
-      expect(friendlyWebhookError(result.errcode, result.errmsg), contains('不在表格预留的选项里'));
+      expect(friendlyWebhookError(result.errcode, result.errmsg),
+          contains('智能表格预设的选项里'));
     } finally {
       await server.close(force: true);
     }
@@ -109,7 +127,8 @@ void main() {
           webhookUrl: 'http://127.0.0.1:${server.port}/webhook',
           values: {'fUcuaX': 1},
         ),
-        throwsA(isA<WebhookException>().having((e) => e.message, 'message', contains('无法识别的内容'))),
+        throwsA(isA<WebhookException>()
+            .having((e) => e.message, 'message', contains('无法识别的内容'))),
       );
     } finally {
       await server.close(force: true);
@@ -135,7 +154,8 @@ void main() {
           values: {'fUcuaX': 1},
           timeout: const Duration(milliseconds: 150),
         ),
-        throwsA(isA<WebhookException>().having((e) => e.message, 'message', contains('超时'))),
+        throwsA(isA<WebhookException>()
+            .having((e) => e.message, 'message', contains('超时'))),
       );
     } finally {
       gate.complete();
