@@ -1,0 +1,85 @@
+name: Build Fault Sheet APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'fault_sheet_app/**'
+      - '.github/workflows/fault_sheet_app.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fault_sheet_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.3'
+          cache: true
+
+      - name: Generate Android platform
+        run: |
+          flutter create --platforms=android --org com.xingkong --project-name fault_sheet_app /tmp/fault_sheet_android
+          cp -R /tmp/fault_sheet_android/android .
+
+      - name: Patch Android label / icon / INTERNET permission
+        run: python3 tool/patch_android.py
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      - name: Test
+        run: flutter test
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Prepare artifact
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/fault-sheet-v1.0.0.apk"
+          ls -lh dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fault-sheet-v1.0.0
+          path: fault_sheet_app/dist/fault-sheet-v1.0.0.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fault-sheet-v1.0.0
+          name: 故障快录 v1.0.0
+          body: |
+            涂装车间故障信息快速录入：粘贴自然语言故障消息，自动解析字段与停机时长，经企业微信智能表格 Webhook 写入，可在手机上复核和编辑。
+
+            - 原生 Flutter Android 应用
+            - 智能解析并高亮预览，枚举与数字校验，避免串列/错列
+            - Webhook 与表结构保存在本机，可导入自定义字段定义
+            - 记录每次提交结果，历史记录可重新载入修改后再次写入
+          files: fault_sheet_app/dist/fault-sheet-v1.0.0.apk
+          draft: false
+          prerelease: false
+          allowUpdates: true
