@@ -38,6 +38,7 @@ dynamic _encodeValue(
 
     case 'single_select':
     case 'multi_select':
+    case 'multiple_select':
       final availableOptions = custom?.options ?? field.options;
       if (availableOptions.isEmpty) {
         throw PayloadException(

@@ -533,7 +533,26 @@ ParseOutcome parseFaultMessage(
     if (field != null) {
       final rawValue = raw['维修人员']!;
       final custom = choices[field.title]?.normalizedForType(field.type);
-      if (custom == null) {
+      if (!field.isUser) {
+        // 表格已把“维修人员”改成多选/单选列时，按列选项校验并编码。
+        final availableOptions = custom?.options ?? field.options;
+        final multiple = custom?.isMultiple ?? field.isMultiSelect;
+        if (availableOptions.isEmpty) {
+          notes.add('“${field.title}”还没有可选项，已跳过“$rawValue”，请手动选择或留空');
+        } else {
+          final matched = matchChoiceValues(
+            availableOptions,
+            rawValue,
+            multiple: multiple,
+          );
+          if (matched == null) {
+            notes.add('“$rawValue”不在“${field.title}”的可选项中，已忽略，请手动选择');
+          } else {
+            values[field.id] =
+                multiple ? encodeChoiceList(matched) : matched.first;
+          }
+        }
+      } else if (custom == null) {
         // 未配置自定义选项时保持原有行为：接受 userid 或姓名原文，由企业微信校验。
         values[field.id] = rawValue;
       } else if (custom.options.isEmpty) {

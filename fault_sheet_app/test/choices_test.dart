@@ -28,11 +28,13 @@ void main() {
 
     expect(config.normalizedForType('single_select').isMultiple, isFalse);
     expect(config.normalizedForType('multi_select').isMultiple, isTrue);
+    expect(config.normalizedForType('multiple_select').isMultiple, isTrue);
     expect(config.normalizedForType('user').isMultiple, isTrue);
     expect(defaultChoiceMode('text'), ChoiceMode.single);
     expect(defaultChoiceMode('user'), ChoiceMode.multiple);
     expect(supportsCustomChoiceType('number'), isFalse);
     expect(supportsCustomChoiceType('multi_select'), isTrue);
+    expect(supportsCustomChoiceType('multiple_select'), isTrue);
   });
 
   test('单选/多选选项可精确匹配，也能拆分常见分隔符', () {

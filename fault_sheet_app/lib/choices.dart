@@ -27,18 +27,24 @@ bool isCustomChoiceTitle(String title) =>
 bool supportsCustomChoiceType(String type) =>
     type == 'single_select' ||
     type == 'multi_select' ||
+    type == 'multiple_select' ||
     type == 'user' ||
     type == 'text';
 
 ChoiceMode defaultChoiceMode(String type) =>
-    (type == 'multi_select' || type == 'user')
+    (type == 'multi_select' ||
+            type == 'multiple_select' ||
+            type == 'user')
         ? ChoiceMode.multiple
         : ChoiceMode.single;
 
 /// 企业微信表格限制：single_select 列不能写入多个值，因此不提供多选模式；
 /// 多选列、成员列和文本列可以按需要限制为单选。
 bool canUseMultipleChoice(String type) =>
-    type == 'multi_select' || type == 'user' || type == 'text';
+    type == 'multi_select' ||
+    type == 'multiple_select' ||
+    type == 'user' ||
+    type == 'text';
 
 String _compactChoice(String value) => value.replaceAll(RegExp(r'\s+'), '');
 

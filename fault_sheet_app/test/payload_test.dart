@@ -27,7 +27,7 @@ void main() {
       'fA8Sm6': '188号撬在入口滑移154mm',
       'fU0IPS': '待排查',
       'fKWCvw': '人工向前撬154mm',
-      'f5eg84': 'zhangsan, 张三',
+      'f5eg84': '牛仔',
       'fq0OTc': '检查链条入口盖板及侧面链条漆渣',
       'f8KZpZ': '  ',
     });
@@ -47,8 +47,7 @@ void main() {
     expect(values['fU0IPS'], '待排查');
     expect(values['fKWCvw'], '人工向前撬154mm');
     expect(values['f5eg84'], [
-      {'user_id': 'zhangsan'},
-      '张三',
+      {'text': '牛仔'},
     ]);
     expect(values['fq0OTc'], '检查链条入口盖板及侧面链条漆渣');
     expect(values.containsKey('f8KZpZ'), isFalse);
@@ -235,7 +234,8 @@ void main() {
   test('从导入的 schema 解析后仍能反序列化出相同字段', () {
     final restored = SheetSchema.fromJsonString(schema.toJsonString());
     expect(restored.fields.length, schema.fields.length);
-    expect(restored.findByTitle('区域')?.options, ['清漆外喷站', '测试文本']);
+    expect(restored.findByTitle('区域')?.options,
+        ['清漆外喷站', '测试文本', '面漆线', '前处理线']);
     expect(restored.findById('f04Gwj')?.title, '日期');
   });
 
@@ -252,5 +252,24 @@ void main() {
     expect(restored.findById('spares')?.isMultiSelect, isTrue);
     expect(restored.findById('spares')?.options, ['备用电机', '备用皮带']);
     expect(restored.findById('spares')?.typeLabel, '多选');
+  });
+
+  test('multiple_select 列类型按多选编码并支持导出导入', () {
+    const multiple = SheetSchema([
+      SheetField(
+        id: 'owners',
+        title: '维修人员',
+        type: 'multiple_select',
+        options: ['牛仔'],
+      ),
+    ]);
+    final values = buildRecordValues(multiple, {'owners': '牛仔'});
+    expect(values['owners'], [
+      {'text': '牛仔'},
+    ]);
+    final restored = SheetSchema.fromJsonString(multiple.toJsonString());
+    expect(restored.findById('owners')?.isMultiSelect, isTrue);
+    expect(restored.findById('owners')?.typeLabel, '多选');
+    expect(restored.findById('owners')?.options, ['牛仔']);
   });
 }

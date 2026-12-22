@@ -152,8 +152,8 @@ void main() {
       {'text': '处理中'},
     ]);
     expect(capturedValues!['f5eg84'], [
-      {'user_id': 'zhangsan'},
-      '李四',
+      {'text': 'zhangsan'},
+      {'text': '李四'},
     ]);
 
     final restored = AppController(prefs: prefs, defaultSchemaJson: schemaJson);

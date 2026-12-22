@@ -176,6 +176,26 @@ void main() {
         isFalse);
   });
 
+  test('维修人员为多选列时按表格选项解析，未配置选项时也能校验', () {
+    final outcome = parseFaultMessage(
+      '设备名称：输送链\n维修人员：牛仔',
+      schema,
+      now: now,
+    );
+    expect(decodeChoiceList(outcome.values['f5eg84']!), ['牛仔']);
+
+    final ignored = parseFaultMessage(
+      '设备名称：输送链\n维修人员：刘总',
+      schema,
+      now: now,
+    );
+    expect(ignored.values.containsKey('f5eg84'), isFalse);
+    expect(
+      ignored.notes.any((n) => n.contains('刘总') && n.contains('维修人员')),
+      isTrue,
+    );
+  });
+
   test('自定义选项中不存在的值被忽略并提示', () {
     final choices = <String, FieldChoiceConfig>{
       '区域': FieldChoiceConfig(mode: ChoiceMode.single, options: ['新区域']),

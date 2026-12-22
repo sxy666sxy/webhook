@@ -64,7 +64,8 @@ class SheetField {
   bool get isDateTime => type == 'date_time';
   bool get isNumber => type == 'number';
   bool get isSingleSelect => type == 'single_select';
-  bool get isMultiSelect => type == 'multi_select';
+  bool get isMultiSelect =>
+      type == 'multi_select' || type == 'multiple_select';
   bool get isUser => type == 'user';
   bool get isText =>
       !isDateTime && !isNumber && !isSingleSelect && !isMultiSelect && !isUser;
@@ -82,6 +83,7 @@ class SheetField {
       case 'single_select':
         return '单选';
       case 'multi_select':
+      case 'multiple_select':
         return '多选';
       case 'user':
         return '成员';
@@ -142,7 +144,8 @@ class SheetSchema {
       map[f.id] = {
         'title': f.title,
         'type': f.type,
-        if (f.type == 'single_select' || f.type == 'multi_select')
+        if (f.type == 'single_select' || f.type == 'multi_select' ||
+            f.type == 'multiple_select')
           'enum': f.options,
       };
     }
