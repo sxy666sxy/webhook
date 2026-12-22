@@ -61,11 +61,11 @@ void main() {
         webhookUrl:
             'http://127.0.0.1:${server.port}/cgi-bin/wedoc/smartsheet/webhook?key=test',
         values: {
-          'fp2hJg': [
+          'fBhEHU': [
             {'text': '清漆外喷站'},
           ],
-          'fUcuaX': 3,
-          'fA8Sm6': '188号撬在入口滑移154mm',
+          'fQlpKs': 3,
+          'fTY0nG': '188号撬在入口滑移154mm',
         },
       );
       expect(method, 'POST');
@@ -74,11 +74,11 @@ void main() {
         'add_records': [
           {
             'values': {
-              'fp2hJg': [
+              'fBhEHU': [
                 {'text': '清漆外喷站'},
               ],
-              'fUcuaX': 3,
-              'fA8Sm6': '188号撬在入口滑移154mm',
+              'fQlpKs': 3,
+              'fTY0nG': '188号撬在入口滑移154mm',
             },
           },
         ],
@@ -102,7 +102,7 @@ void main() {
     try {
       final result = await sendRecord(
         webhookUrl: 'http://127.0.0.1:${server.port}/webhook',
-        values: {'fp2hJg': 'x'},
+        values: {'fBhEHU': 'x'},
       );
       expect(result.errcode, 2023010);
       expect(result.errmsg, contains('invalid single select'));
@@ -125,7 +125,7 @@ void main() {
       await expectLater(
         sendRecord(
           webhookUrl: 'http://127.0.0.1:${server.port}/webhook',
-          values: {'fUcuaX': 1},
+          values: {'fQlpKs': 1},
         ),
         throwsA(isA<WebhookException>()
             .having((e) => e.message, 'message', contains('无法识别的内容'))),
@@ -151,7 +151,7 @@ void main() {
       await expectLater(
         sendRecord(
           webhookUrl: 'http://127.0.0.1:${server.port}/webhook',
-          values: {'fUcuaX': 1},
+          values: {'fQlpKs': 1},
           timeout: const Duration(milliseconds: 150),
         ),
         throwsA(isA<WebhookException>()

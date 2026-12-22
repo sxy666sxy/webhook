@@ -813,16 +813,18 @@ class _EntryPageState extends State<EntryPage> {
 
   List<Widget> _buildFieldGroups(AppController c) {
     const groups = <String, List<String>>{
-      '基本信息': ['区域', '设备类型', '设备名称'],
-      '时间与时长': ['日期', '开始时间', '结束时间', '停机时间', '停线时间'],
-      '故障与处置': ['故障现象描述', '故障原因分析', '临时措施', '长久对策'],
+      '基本信息': ['区域', '设备类型', '设备名称', '设备编号'],
+      '时间与时长': ['日期', '开始时间', '结束时间', '修复时间', '停机时间', '停线时间'],
+      '故障与处置': ['故障现象描述', '故障原因分析', '临时措施', '长期措施'],
       '其他信息': ['备品备件更换情况', '备品备件使用情况', '维修人员', '状态'],
+      '对策跟踪': ['责任人', '计划完成日期', '实际完成日期', '延期原因', '对策确认日期', '确认人'],
     };
     const icons = <String, IconData>{
       '基本信息': Icons.info_outline_rounded,
       '时间与时长': Icons.schedule_rounded,
       '故障与处置': Icons.build_circle_outlined,
       '其他信息': Icons.more_horiz_rounded,
+      '对策跟踪': Icons.task_alt_rounded,
     };
     final listedIds = <String>{};
     final panels = <Widget>[];
@@ -1027,10 +1029,18 @@ class _EntryPageState extends State<EntryPage> {
 
 const Map<String, String> _fieldHints = {
   '设备名称': '例如：输送链 3 号电机',
+  '设备编号': '输入或选择设备编号',
   '故障现象描述': '发生了什么异常、涉及什么设备',
   '故障原因分析': '初步原因分析，或填写“待排查”',
   '临时措施': '现场临时处理方式',
   '长久对策': '防止问题再次发生的措施',
+  '长期措施': '维持、基准、改善、培训、展开、解析、备件等措施',
+  '计划完成日期': '例如：2026-01-15',
+  '实际完成日期': '例如：2026-01-18',
+  '延期原因': '如未按期完成，填写延期原因',
+  '责任人': '选择或输入责任人',
+  '对策确认日期': '例如：2026-01-20',
+  '确认人': '选择或输入确认人',
 };
 
 class _FieldEditor extends StatelessWidget {
@@ -1231,7 +1241,9 @@ class _FieldEditor extends StatelessWidget {
       '故障原因分析',
       '临时措施',
       '长久对策',
-    }.contains(field.title);
+      '长期措施',
+      '延期原因',
+    }.contains(normalizeSheetTitle(field.title));
     return TextFormField(
       key: ValueKey('field-${field.id}-${controller.revision}'),
       initialValue: value,
@@ -1244,7 +1256,7 @@ class _FieldEditor extends StatelessWidget {
       style: const TextStyle(fontSize: 14.2, height: 1.45),
       decoration: InputDecoration(
         labelText: field.title,
-        hintText: _fieldHints[field.title],
+        hintText: _fieldHints[normalizeSheetTitle(field.title)],
         alignLabelWithHint: multiline,
       ),
     );
@@ -2702,7 +2714,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    '区域、设备类型、备品备件、维修人员和状态可在这里维护单选或多选的选项。选项只保存在本机，用来纠正自动填写；Webhook 仍只接受表格对应列里已经配置的选项。',
+                    '区域、设备类型、备品备件、维修人员、状态、设备编号、责任人和确认人可在这里维护单选或多选的选项。选项只保存在本机，用来纠正自动填写；Webhook 仍只接受表格对应列里已经配置的选项。',
                     style: TextStyle(
                       fontSize: 12.3,
                       color: AppColors.muted,
@@ -2740,7 +2752,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   SizedBox(height: 12),
                   Text(
                     '· 通过企业微信智能表格官方 Webhook 新增记录。本应用无法读回、修改或删除表格内容，成功与否以企业微信返回 errcode=0 为准。\n'
-                    '· 日期和时间按北京时间写入毫秒时间戳；停机时间、停线时间单位为分钟。\n'
+                    '· 日期和时间按北京时间写入毫秒时间戳；修复时间、停机时间、停线时间单位为分钟。\n'
                     '· Webhook、自定义表结构、自定义选项与写入记录只保存在这台手机本地，不会进入安装包源码。\n'
                     '· 只填写需要提交的字段，空字段不会发送，不会覆盖已有记录。',
                     style: TextStyle(

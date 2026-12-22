@@ -15,11 +15,13 @@ const Map<String, List<String>> _aliases = {
   '故障时间': ['故障发生时间', '故障时间段', '故障时段', '发生时间', '故障时间'],
   '开始时间': ['故障开始时间', '开始时间', '起始时间'],
   '结束时间': ['故障结束时间', '结束时间', '截止时间'],
+  '修复时间': ['修复时长', '修复分钟', '修复时间'],
   '停机时间': ['停机时长', '停机分钟', '停机时间'],
   '停线时间': ['停线时长', '停线分钟', '停线时间'],
   '区域': ['故障区域', '所在区域', '生产线', '线体', '产线', '区域'],
   '设备类型': ['故障设备类型', '设备类别', '设备类型'],
   '设备名称': ['故障线体', '设备名称', '故障设备名称', '故障设备', '设备名', '设备'],
+  '设备编号': ['设备编码', '设备编号'],
   '故障现象描述': [
     '故障现象描述',
     '异常现象描述',
@@ -66,6 +68,12 @@ const Map<String, List<String>> _aliases = {
   ],
   '维修人员': ['维修负责人', '维修人员', '维修人', '维修工', '处理人', '维修员'],
   '状态': ['故障状态', '处理状态', '状态'],
+  '计划完成日期': ['计划完成时间', '计划完成日期'],
+  '实际完成日期': ['实际完成时间', '实际完成日期', '完成日期'],
+  '延期原因': ['延期原因'],
+  '责任人': ['责任人', '负责人'],
+  '对策确认日期': ['对策确认日期', '确认日期'],
+  '确认人': ['确认人'],
 };
 
 final Map<String, String> _aliasToCanonical = () {
@@ -380,8 +388,6 @@ ParseOutcome parseFaultMessage(
   final dateFieldId = _fieldIdFor(schema, '日期');
   final startFieldId = _fieldIdFor(schema, '开始时间');
   final endFieldId = _fieldIdFor(schema, '结束时间');
-  final downtimeId = _fieldIdFor(schema, '停机时间');
-  final lineStopId = _fieldIdFor(schema, '停线时间');
 
   final range =
       raw['故障时间'] != null ? _parseRangeValue(raw['故障时间']!, nowB) : null;
@@ -475,19 +481,17 @@ ParseOutcome parseFaultMessage(
       endTime != null &&
       startWall != null &&
       endWall != null) {
-    if (!raw.containsKey('停机时间') && downtimeId != null) {
+    for (final title in const ['修复时间', '停机时间', '停线时间']) {
+      if (raw.containsKey(title)) continue;
+      final fieldId = _fieldIdFor(schema, title);
+      if (fieldId == null) continue;
       final auto = endWall.difference(startWall).inMinutes;
-      values[downtimeId] = auto.toString();
-      notes.add('停机时间未填写，已按起止时间自动计算为 $auto 分钟（可修改）');
-    }
-    if (!raw.containsKey('停线时间') && lineStopId != null) {
-      final auto = endWall.difference(startWall).inMinutes;
-      values[lineStopId] = auto.toString();
-      notes.add('停线时间未填写，已按起止时间自动计算为 $auto 分钟（可修改）');
+      values[fieldId] = auto.toString();
+      notes.add('$title未填写，已按起止时间自动计算为 $auto 分钟（可修改）');
     }
   }
 
-  for (final title in const ['停机时间', '停线时间']) {
+  for (final title in const ['修复时间', '停机时间', '停线时间']) {
     final rawValue = raw[title];
     if (rawValue == null) continue;
     final fieldId = _fieldIdFor(schema, title);
@@ -500,14 +504,32 @@ ParseOutcome parseFaultMessage(
     }
   }
 
-  for (final title in const ['设备名称', '故障现象描述', '故障原因分析', '临时措施', '长久对策']) {
+  for (final title in const [
+    '设备名称',
+    '故障现象描述',
+    '故障原因分析',
+    '临时措施',
+    '长久对策',
+    '计划完成日期',
+    '实际完成日期',
+    '延期原因',
+    '对策确认日期',
+  ]) {
     final rawValue = raw[title];
     if (rawValue == null) continue;
     final fieldId = _fieldIdFor(schema, title);
     if (fieldId != null) values[fieldId] = rawValue;
   }
 
-  for (final title in const ['区域', '设备类型', '备品备件更换情况', '状态']) {
+  for (final title in const [
+    '区域',
+    '设备类型',
+    '备品备件更换情况',
+    '状态',
+    '设备编号',
+    '责任人',
+    '确认人',
+  ]) {
     final rawValue = raw[title];
     if (rawValue == null) continue;
     final field = _fieldFor(schema, title);

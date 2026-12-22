@@ -10,7 +10,7 @@ String displayFieldValue(SheetField field, String raw) {
       return field.isDateOnly ? formatDateMs(ms) : formatDateTimeMs(ms);
     }
   }
-  if (field.isNumber && (field.title == '停机时间' || field.title == '停线时间')) {
+  if (field.isNumber && normalizeSheetTitle(field.title).contains('时间')) {
     return '$value 分钟';
   }
   if (field.isMultiSelect || isCustomChoiceTitle(field.title)) {
@@ -83,18 +83,26 @@ List<MapEntry<String, String>> summaryEntries(
 ) {
   const order = [
     '设备名称',
+    '设备编号',
     '区域',
     '故障现象描述',
     '日期',
     '开始时间',
     '结束时间',
+    '修复时间',
     '停机时间',
     '停线时间',
     '故障原因分析',
     '临时措施',
-    '长久对策',
+    '长期措施',
     '维修人员',
     '状态',
+    '责任人',
+    '计划完成日期',
+    '实际完成日期',
+    '延期原因',
+    '对策确认日期',
+    '确认人',
   ];
   final entries = <MapEntry<String, String>>[];
   for (final title in order) {

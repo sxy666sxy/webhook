@@ -18,6 +18,9 @@ const List<String> customChoiceFieldTitles = [
   '备品备件使用情况',
   '维修人员',
   '状态',
+  '设备编号',
+  '责任人',
+  '确认人',
 ];
 
 bool isCustomChoiceTitle(String title) =>

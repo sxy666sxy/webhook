@@ -42,27 +42,27 @@ void main() {
     controller.setWebhookUrl(_validUrl);
     controller.parseMessage(_sampleMessage);
     expect(controller.showPreview, isTrue);
-    expect(controller.values['fjIJ4G'], '清漆外喷站');
-    expect(controller.values['fp2hJg'], isNull);
-    expect(controller.values['fUcuaX'], '3');
-    expect(controller.values['fK7zEe'], '3');
+    expect(controller.values['fCUAWc'], '清漆外喷站');
+    expect(controller.values['fBhEHU'], isNull);
+    expect(controller.values['fQlpKs'], '3');
+    expect(controller.values['fRKw80'], '3');
     expect(controller.notes, isNotEmpty);
 
     final result = await controller.submit();
     expect(result.success, isTrue);
     expect(result.entry, isNotNull);
     expect(capturedUrl, _validUrl);
-    expect(capturedValues!['f04Gwj'], '1797696000000');
-    expect(capturedValues!['fjIJ4G'], '清漆外喷站');
-    expect(capturedValues!.containsKey('fp2hJg'), isFalse);
-    expect(capturedValues!['fUcuaX'], 3);
-    expect(capturedValues!['fK7zEe'], 3);
-    expect(capturedValues!.containsKey('faFm99'), isFalse);
-    expect(capturedValues!['fz6U8o'], '1797765060000');
-    expect(capturedValues!['fKafFg'], '1797765240000');
+    expect(capturedValues!['fBKjkW'], '1797696000000');
+    expect(capturedValues!['fCUAWc'], '清漆外喷站');
+    expect(capturedValues!.containsKey('fBhEHU'), isFalse);
+    expect(capturedValues!['fQlpKs'], 3);
+    expect(capturedValues!['fRKw80'], 3);
+    expect(capturedValues!.containsKey('fGqkwR'), isFalse);
+    expect(capturedValues!['fJPJje'], '1797765060000');
+    expect(capturedValues!['fPWb1z'], '1797765240000');
     expect(controller.history, hasLength(1));
     expect(controller.history.first.success, isTrue);
-    expect(controller.history.first.values['fA8Sm6'], '188号撬在入口滑移154mm');
+    expect(controller.history.first.values['fTY0nG'], '188号撬在入口滑移154mm');
     expect(controller.isSubmitting, isFalse);
 
     final restored = AppController(prefs: prefs, defaultSchemaJson: schemaJson);
@@ -121,7 +121,7 @@ void main() {
         options: ['待处理', '处理中', '已完成'],
       ),
     );
-    final status = controller.schema.findById('f8KZpZ')!;
+    final status = controller.schema.findById('fd4V9V')!;
     expect(
       controller.choiceFor(status)!.isMultiple,
       isFalse,
@@ -137,37 +137,37 @@ void main() {
     controller.parseMessage(
       '故障线体：清漆外喷站\n状态：已完成\n维修人员：zhangsan、张三',
     );
-    expect(controller.values['f8KZpZ'], '已完成');
-    expect(decodeChoiceList(controller.values['f5eg84']!), ['zhangsan', '张三']);
+    expect(controller.values['fd4V9V'], '已完成');
+    expect(decodeChoiceList(controller.values['fcqMNx']!), ['zhangsan', '张三']);
 
-    controller.toggleChoice('f8KZpZ', '处理中');
-    controller.toggleChoice('f5eg84', '张三');
-    controller.toggleChoice('f5eg84', '李四');
-    expect(controller.values['f8KZpZ'], '处理中');
-    expect(decodeChoiceList(controller.values['f5eg84']!), ['zhangsan', '李四']);
+    controller.toggleChoice('fd4V9V', '处理中');
+    controller.toggleChoice('fcqMNx', '张三');
+    controller.toggleChoice('fcqMNx', '李四');
+    expect(controller.values['fd4V9V'], '处理中');
+    expect(decodeChoiceList(controller.values['fcqMNx']!), ['zhangsan', '李四']);
 
     final result = await controller.submit();
     expect(result.success, isTrue);
-    expect(capturedValues!['f8KZpZ'], [
+    expect(capturedValues!['fd4V9V'], [
       {'text': '处理中'},
     ]);
-    expect(capturedValues!['f5eg84'], [
+    expect(capturedValues!['fcqMNx'], [
       {'text': 'zhangsan'},
       {'text': '李四'},
     ]);
 
     final restored = AppController(prefs: prefs, defaultSchemaJson: schemaJson);
     expect(
-      restored.choiceFor(restored.schema.findById('f8KZpZ')!)!.options,
+      restored.choiceFor(restored.schema.findById('fd4V9V')!)!.options,
       ['待处理', '处理中', '已完成'],
     );
     expect(
-      restored.choiceFor(restored.schema.findById('f5eg84')!)!.isMultiple,
+      restored.choiceFor(restored.schema.findById('fcqMNx')!)!.isMultiple,
       isTrue,
     );
     restored.resetSchema();
     expect(
-      restored.choiceFor(restored.schema.findById('f8KZpZ')!)!.options,
+      restored.choiceFor(restored.schema.findById('fd4V9V')!)!.options,
       ['待处理', '处理中', '已完成'],
       reason: '恢复默认表结构不会丢失自定义选项',
     );
@@ -232,16 +232,16 @@ void main() {
     final controller =
         AppController(prefs: prefs, defaultSchemaJson: schemaJson);
     controller.parseMessage(_sampleMessage);
-    expect(controller.autoFilled.contains('fUcuaX'), isTrue);
-    expect(controller.autoFilled.contains('fK7zEe'), isTrue);
+    expect(controller.autoFilled.contains('fQlpKs'), isTrue);
+    expect(controller.autoFilled.contains('fRKw80'), isTrue);
 
-    controller.setValue('fUcuaX', '7');
-    expect(controller.autoFilled.contains('fUcuaX'), isFalse);
+    controller.setValue('fQlpKs', '7');
+    expect(controller.autoFilled.contains('fQlpKs'), isFalse);
 
-    final start = int.parse(controller.values['fz6U8o']!);
-    controller.setDateTimeField('fKafFg', start + 10 * 60000);
-    expect(controller.values['fUcuaX'], '7', reason: '手动值不被覆盖');
-    expect(controller.values['fK7zEe'], '10', reason: '自动值随结束时间重算');
+    final start = int.parse(controller.values['fJPJje']!);
+    controller.setDateTimeField('fPWb1z', start + 10 * 60000);
+    expect(controller.values['fQlpKs'], '7', reason: '手动值不被覆盖');
+    expect(controller.values['fRKw80'], '10', reason: '自动值随结束时间重算');
   });
 
   test('只改日期时，起止时间整体平移相同天数', () async {
@@ -250,25 +250,25 @@ void main() {
     final controller =
         AppController(prefs: prefs, defaultSchemaJson: schemaJson);
     controller.parseMessage(_sampleMessage);
-    final oldStart = controller.values['fz6U8o']!;
-    final oldEnd = controller.values['fKafFg']!;
+    final oldStart = controller.values['fJPJje']!;
+    final oldEnd = controller.values['fPWb1z']!;
 
     controller.setDateField(
-      'f04Gwj',
+      'fBKjkW',
       beijingEpochMs(DateTime.utc(2026, 12, 21)),
     );
 
-    expect(controller.values['f04Gwj'], '1797782400000');
+    expect(controller.values['fBKjkW'], '1797782400000');
     expect(
-      controller.values['fz6U8o'],
+      controller.values['fJPJje'],
       (int.parse(oldStart) + 86400000).toString(),
     );
     expect(
-      controller.values['fKafFg'],
+      controller.values['fPWb1z'],
       (int.parse(oldEnd) + 86400000).toString(),
     );
-    expect(controller.values['fUcuaX'], '3');
-    expect(controller.values['fK7zEe'], '3');
+    expect(controller.values['fQlpKs'], '3');
+    expect(controller.values['fRKw80'], '3');
   });
 
   test('清除开始时间会同时清掉自动计算的停机/停线时间', () async {
@@ -277,9 +277,9 @@ void main() {
     final controller =
         AppController(prefs: prefs, defaultSchemaJson: schemaJson);
     controller.parseMessage(_sampleMessage);
-    controller.clearField('fz6U8o');
-    expect(controller.values.containsKey('fz6U8o'), isFalse);
-    expect(controller.values.containsKey('fUcuaX'), isFalse);
-    expect(controller.values.containsKey('fK7zEe'), isFalse);
+    controller.clearField('fJPJje');
+    expect(controller.values.containsKey('fJPJje'), isFalse);
+    expect(controller.values.containsKey('fQlpKs'), isFalse);
+    expect(controller.values.containsKey('fRKw80'), isFalse);
   });
 }

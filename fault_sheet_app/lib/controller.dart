@@ -348,7 +348,9 @@ class AppController extends ChangeNotifier {
     final field = schema.findById(id);
     values.remove(id);
     autoFilled.remove(id);
-    if (field != null && (field.title == '开始时间' || field.title == '结束时间')) {
+    if (field != null &&
+        (normalizeSheetTitle(field.title) == '开始时间' ||
+            normalizeSheetTitle(field.title) == '结束时间')) {
       _recalculateAutoDurations();
     }
     lastError = null;
@@ -362,7 +364,7 @@ class AppController extends ChangeNotifier {
     final startMs =
         startId == null ? null : int.tryParse(values[startId] ?? '');
     final endMs = endId == null ? null : int.tryParse(values[endId] ?? '');
-    for (final title in const ['停机时间', '停线时间']) {
+    for (final title in const ['修复时间', '停机时间', '停线时间']) {
       final id = fieldIdByTitle(title);
       if (id == null) continue;
       final isAuto = autoFilled.contains(id);

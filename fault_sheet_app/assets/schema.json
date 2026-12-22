@@ -1,85 +1,132 @@
 {
   "schema": {
-    "f04Gwj": {
+    "fBKjkW": {
       "title": "日期",
       "type": "date_time"
     },
-    "fp2hJg": {
+    "fBhEHU": {
       "title": "区域",
       "type": "single_select",
       "enum": [
-        "清漆外喷站",
-        "测试文本",
+        "套色",
+        "底涂线",
+        "电泳打磨线",
+        "前处理线",
+        "密封线",
+        "精饰线",
         "面漆线",
-        "前处理线"
+        "报交线",
+        "电泳线",
+        "小修"
       ]
     },
-    "faFm99": {
+    "fGqkwR": {
       "title": "设备类型",
       "type": "single_select",
       "enum": [
-        "188号撬在入口滑移154mm",
-        "测试文本",
+        "机运设备",
+        "工艺设备",
+        "涂胶机器人",
         "喷涂机器人",
-        "机运设备"
+        "工艺辅组设备",
+        "输调漆系统"
       ]
     },
-    "fjIJ4G": {
+    "fCUAWc": {
       "title": "设备名称",
       "type": "text"
     },
-    "fz6U8o": {
+    "fFwAmL": {
+      "title": "设备编号",
+      "type": "single_select",
+      "enum": [
+        "　"
+      ]
+    },
+    "fJPJje": {
       "title": "开始时间",
       "type": "date_time"
     },
-    "fKafFg": {
+    "fPWb1z": {
       "title": "结束时间",
       "type": "date_time"
     },
-    "fUcuaX": {
-      "title": "停机时间",
+    "fQVeJE": {
+      "title": "修复时间\n（min）",
       "type": "number"
     },
-    "fK7zEe": {
-      "title": "停线时间",
+    "fQlpKs": {
+      "title": "停机时间\n（min）",
       "type": "number"
     },
-    "fA8Sm6": {
+    "fRKw80": {
+      "title": "停线时间\n（min）",
+      "type": "number"
+    },
+    "fTY0nG": {
       "title": "故障现象描述",
       "type": "text"
     },
-    "fU0IPS": {
+    "fTZk6G": {
       "title": "故障原因分析",
       "type": "text"
     },
-    "fKWCvw": {
+    "fUXQiH": {
       "title": "临时措施",
       "type": "text"
     },
-    "fHMspF": {
+    "faM2T1": {
       "title": "备品备件更换情况",
       "type": "single_select",
       "enum": [
-        "无"
+        "无",
+        "有"
       ]
     },
-    "f5eg84": {
+    "fcqMNx": {
       "title": "维修人员",
       "type": "multiple_select",
-      "enum": [
-        "牛仔"
-      ]
+      "enum": []
     },
-    "f8KZpZ": {
+    "fd4V9V": {
       "title": "状态",
       "type": "single_select",
       "enum": [
+        "已关闭",
         "进行中"
       ]
     },
-    "fq0OTc": {
-      "title": "长久对策",
+    "fdjL4d": {
+      "title": "长期措施（维持、基准、改善、培训、展开、解析、备件）",
       "type": "text"
+    },
+    "ffyK0U": {
+      "title": "计划完成\n日期",
+      "type": "text"
+    },
+    "fkUH3H": {
+      "title": "实际完成日期",
+      "type": "text"
+    },
+    "fmzTvy": {
+      "title": "延期原因",
+      "type": "text"
+    },
+    "foUDbb": {
+      "title": "责任人",
+      "type": "single_select",
+      "enum": [
+        "刘瀚文"
+      ]
+    },
+    "fvnLDb": {
+      "title": "对策确认日期",
+      "type": "text"
+    },
+    "fwWfku": {
+      "title": "确认人",
+      "type": "single_select",
+      "enum": []
     }
   }
 }

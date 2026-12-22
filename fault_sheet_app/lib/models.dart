@@ -47,6 +47,25 @@ String formatTimeMs(int ms) {
   return '${twoDigits(d.hour)}:${twoDigits(d.minute)}';
 }
 
+/// 去掉字段标题中的空白和括号说明，便于兼容“停机时间\n（min）”这类表头。
+String normalizeSheetTitle(String title) {
+  var text = title.replaceAll(RegExp(r'[\s\u3000]+'), '');
+  text = text.replaceAll(RegExp(r'[（(][^（）()]*[）)]'), '');
+  return text;
+}
+
+/// 不同智能表格中含义相同、写法不同的字段标题。
+const Map<String, List<String>> sheetTitleFallbacks = {
+  '长久对策': ['长期措施', '长期对策', '永久对策', '根本对策', '根本措施'],
+  '长期措施': ['长久对策', '长期对策', '永久对策', '根本对策', '根本措施'],
+  '备品备件更换情况': ['备品备件使用情况', '备件更换情况', '备件使用情况'],
+  '故障现象描述': ['故障现象', '故障描述'],
+  '故障原因分析': ['故障原因', '原因分析'],
+  '设备名称': ['故障设备名称', '故障线体'],
+  '维修人员': ['维修人', '处理人'],
+  '区域': ['线体'],
+};
+
 /// 企业微信智能表格字段定义。
 class SheetField {
   final String id;
@@ -160,8 +179,15 @@ class SheetSchema {
   }
 
   SheetField? findByTitle(String title) {
+    final target = normalizeSheetTitle(title);
     for (final f in fields) {
-      if (f.title == title) return f;
+      if (normalizeSheetTitle(f.title) == target) return f;
+    }
+    for (final alternate in sheetTitleFallbacks[target] ?? const <String>[]) {
+      final alternateTarget = normalizeSheetTitle(alternate);
+      for (final f in fields) {
+        if (normalizeSheetTitle(f.title) == alternateTarget) return f;
+      }
     }
     return null;
   }
