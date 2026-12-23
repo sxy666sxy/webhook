@@ -1,7 +1,7 @@
 name: fault_sheet
 description: "故障快录 —— 涂装车间故障信息解析并写入企业微信智能表格"
 publish_to: 'none'
-version: 1.3.0+4
+version: 1.4.0+5
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

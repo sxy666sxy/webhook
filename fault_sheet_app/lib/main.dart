@@ -9,6 +9,7 @@ import 'choices.dart';
 import 'controller.dart';
 import 'display.dart';
 import 'models.dart';
+import 'shift_ui.dart';
 import 'webhook.dart';
 
 Future<void> main() async {
@@ -727,6 +728,50 @@ class _EntryPageState extends State<EntryPage> {
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(
+                Icons.sync_alt_rounded,
+                size: 16,
+                color: AppColors.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  c.shiftConfig.hasData
+                      ? '当前班次：${c.currentShiftLabel}（${c.shiftConfig.manualShiftLabel}）'
+                      : '信息连锁：未配置白晚班人员',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => showShiftSettingsDialog(context, c),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('配置', style: TextStyle(fontSize: 12.5)),
+              ),
+              if (c.shiftConfig.hasData)
+                TextButton(
+                  onPressed: () {
+                    c.rotateShifts();
+                    _snack('已执行一键倒班：白班/晚班人员互换');
+                  },
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('一键倒班', style: TextStyle(fontSize: 12.5)),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -836,6 +881,8 @@ class _EntryPageState extends State<EntryPage> {
         if (field != null && listedIds.add(field.id)) fields.add(field);
       }
       if (fields.isEmpty) continue;
+      final collapsible = entry.key == '对策跟踪';
+      final expanded = !collapsible || c.countermeasuresExpanded;
       panels.add(_Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -851,9 +898,31 @@ class _EntryPageState extends State<EntryPage> {
                     fontWeight: FontWeight.w800,
                   ),
                 ),
+                if (collapsible) ...[
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: c.toggleCountermeasuresExpanded,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: Icon(
+                      expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      expanded ? '收起' : '展开',
+                      style: const TextStyle(fontSize: 12.5),
+                    ),
+                  ),
+                ],
               ],
             ),
-            for (final field in fields)
+            if (expanded)
+              for (final field in fields)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: _FieldEditor(
@@ -2396,7 +2465,7 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         title: const Text('恢复默认表结构？'),
-        content: const Text('会清空当前草稿，并恢复为内置的 15 个字段。'),
+        content: const Text('会清空当前草稿，并恢复为内置的默认表结构。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -2543,6 +2612,139 @@ class _SettingsPageState extends State<SettingsPage> {
                   const Text(
                     '仅支持企业微信官方域名 qyapi.weixin.qq.com，地址只保存在本机。',
                     style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const _IconBadge(
+                        icon: Icons.sync_alt_rounded,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          '信息连锁（白晚班与人员）',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      _statusChip(controller.shiftConfig.hasData),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '配置白班/晚班时间、维修人员名单和各区域对应人员。解析消息时会根据设备名称识别区域，并按当前班次自动填充维修人员。',
+                    style: TextStyle(
+                      fontSize: 12.3,
+                      color: AppColors.muted,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '当前班次：${controller.currentShiftLabel}（${controller.shiftConfig.manualShiftLabel}）',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: () =>
+                                showShiftSettingsDialog(context, controller),
+                            icon: const Icon(Icons.edit_calendar_outlined,
+                                size: 18),
+                            label: const Text(
+                              '编辑人员与区域',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: controller.rotateShifts,
+                            icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+                            label: const Text(
+                              '一键倒班',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const _IconBadge(
+                        icon: Icons.storage_rounded,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          '设备名称储存库',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${controller.deviceLibrary.names.length} 个名称 · ${controller.deviceLibrary.rules.length} 条规则',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '成功写入的设备名称会自动加入储存库。可编辑并启用自定义替换规则，下次解析时自动优化设备名称。',
+                    style: TextStyle(
+                      fontSize: 12.3,
+                      color: AppColors.muted,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 46,
+                    child: OutlinedButton.icon(
+                      onPressed: () =>
+                          showDeviceLibraryDialog(context, controller),
+                      icon: const Icon(Icons.tune_rounded, size: 18),
+                      label: const Text(
+                        '管理储存库与替换规则',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -2753,7 +2955,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   Text(
                     '· 通过企业微信智能表格官方 Webhook 新增记录。本应用无法读回、修改或删除表格内容，成功与否以企业微信返回 errcode=0 为准。\n'
                     '· 日期和时间按北京时间写入毫秒时间戳；修复时间、停机时间、停线时间单位为分钟。\n'
-                    '· Webhook、自定义表结构、自定义选项与写入记录只保存在这台手机本地，不会进入安装包源码。\n'
+                    '· Webhook、自定义表结构、自定义选项、信息连锁、设备名称储存库与写入记录只保存在这台手机本地，不会进入安装包源码。\n'
                     '· 只填写需要提交的字段，空字段不会发送，不会覆盖已有记录。',
                     style: TextStyle(
                       fontSize: 12.3,
@@ -2767,7 +2969,7 @@ class _SettingsPageState extends State<SettingsPage> {
             const SizedBox(height: 16),
             const Center(
               child: Text(
-                '故障快录 · 1.1.0',
+                '故障快录 · 1.4.0',
                 style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
             ),

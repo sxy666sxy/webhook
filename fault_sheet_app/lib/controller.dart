@@ -8,6 +8,7 @@ import 'choices.dart';
 import 'models.dart';
 import 'parser.dart';
 import 'payload.dart';
+import 'shift.dart';
 import 'webhook.dart';
 
 class SubmitResult {
@@ -24,6 +25,10 @@ class AppController extends ChangeNotifier {
   static const String _webhookKey = 'fault_sheet.webhook.v1';
   static const String _historyKey = 'fault_sheet.history.v1';
   static const String _choicesKey = 'fault_sheet.choices.v1';
+  static const String _shiftKey = 'fault_sheet.shift.v1';
+  static const String _deviceLibraryKey = 'fault_sheet.device_library.v1';
+  static const String _countermeasuresKey =
+      'fault_sheet.countermeasures_expanded.v1';
   static const int maxHistory = 100;
 
   final SharedPreferences _prefs;
@@ -42,6 +47,9 @@ class AppController extends ChangeNotifier {
   bool showPreview = false;
   int revision = 0;
   Map<String, FieldChoiceConfig> _customChoices = {};
+  ShiftChainConfig shiftConfig = ShiftChainConfig.empty();
+  DeviceNameLibrary deviceLibrary = DeviceNameLibrary.empty();
+  bool countermeasuresExpanded = false;
 
   AppController({
     required SharedPreferences prefs,
@@ -96,12 +104,122 @@ class AppController extends ChangeNotifier {
         _customChoices = {};
       }
     }
+    final storedShift = _prefs.getString(_shiftKey);
+    if (storedShift != null && storedShift.isNotEmpty) {
+      try {
+        shiftConfig = ShiftChainConfig.fromJsonString(storedShift);
+      } on FormatException {
+        shiftConfig = ShiftChainConfig.empty();
+      }
+    }
+    final storedLibrary = _prefs.getString(_deviceLibraryKey);
+    if (storedLibrary != null && storedLibrary.isNotEmpty) {
+      try {
+        deviceLibrary = DeviceNameLibrary.fromJsonString(storedLibrary);
+      } on FormatException {
+        deviceLibrary = DeviceNameLibrary.empty();
+      }
+    }
+    countermeasuresExpanded = _prefs.getBool(_countermeasuresKey) ?? false;
   }
 
   bool get webhookConfigured =>
       webhookUrl.trim().isNotEmpty && validateWebhookUrl(webhookUrl) == null;
 
   String? fieldIdByTitle(String title) => schema.findByTitle(title)?.id;
+
+  ShiftKind get currentShift =>
+      shiftConfig.effectiveShift(beijingWall(DateTime.now()));
+
+  String get currentShiftLabel => shiftLabel(currentShift);
+
+  void setShiftConfig(ShiftChainConfig config) {
+    shiftConfig = config.copy();
+    _prefs.setString(_shiftKey, shiftConfig.toJsonString());
+    notifyListeners();
+  }
+
+  void importShiftConfig(String source) {
+    final parsed = ShiftChainConfig.fromJsonString(source);
+    setShiftConfig(parsed);
+  }
+
+  void rotateShifts() {
+    shiftConfig.rotateShifts();
+    _prefs.setString(_shiftKey, shiftConfig.toJsonString());
+    notifyListeners();
+  }
+
+  void setManualShift(String? shift) {
+    shiftConfig.manualShift =
+        (shift == 'day' || shift == 'night') ? shift : null;
+    _prefs.setString(_shiftKey, shiftConfig.toJsonString());
+    notifyListeners();
+  }
+
+  void toggleCountermeasuresExpanded() {
+    countermeasuresExpanded = !countermeasuresExpanded;
+    _prefs.setBool(_countermeasuresKey, countermeasuresExpanded);
+    notifyListeners();
+  }
+
+  void _persistDeviceLibrary() {
+    _prefs.setString(_deviceLibraryKey, deviceLibrary.toJsonString());
+  }
+
+  void addDeviceName(String name) {
+    deviceLibrary.addName(name);
+    _persistDeviceLibrary();
+    notifyListeners();
+  }
+
+  void removeDeviceName(String name) {
+    deviceLibrary.names.remove(name);
+    _persistDeviceLibrary();
+    notifyListeners();
+  }
+
+  void addDeviceRule(DeviceNameRule rule) {
+    if (rule.from.trim().isEmpty) return;
+    deviceLibrary.rules.add(DeviceNameRule(
+      from: rule.from.trim(),
+      to: rule.to.trim(),
+      enabled: rule.enabled,
+    ));
+    _persistDeviceLibrary();
+    notifyListeners();
+  }
+
+  void updateDeviceRule(int index, DeviceNameRule rule) {
+    if (index < 0 || index >= deviceLibrary.rules.length) return;
+    deviceLibrary.rules[index] = DeviceNameRule(
+      from: rule.from.trim(),
+      to: rule.to.trim(),
+      enabled: rule.enabled,
+    );
+    _persistDeviceLibrary();
+    notifyListeners();
+  }
+
+  void removeDeviceRule(int index) {
+    if (index < 0 || index >= deviceLibrary.rules.length) return;
+    deviceLibrary.rules.removeAt(index);
+    _persistDeviceLibrary();
+    notifyListeners();
+  }
+
+  void toggleDeviceRule(int index, bool enabled) {
+    if (index < 0 || index >= deviceLibrary.rules.length) return;
+    deviceLibrary.rules[index].enabled = enabled;
+    _persistDeviceLibrary();
+    notifyListeners();
+  }
+
+  void importDeviceLibrary(String source) {
+    deviceLibrary = DeviceNameLibrary.fromJsonString(source);
+    _persistDeviceLibrary();
+    notifyListeners();
+  }
 
   /// 当前字段的选择配置：有本地自定义配置时优先，否则根据表结构动态生成。
   /// 仅对五个可自定义的字段返回非空；其它字段仍走原来的输入控件。
@@ -272,7 +390,13 @@ class AppController extends ChangeNotifier {
       return;
     }
     final outcome =
-        parseFaultMessage(input, schema, choices: configuredChoices);
+        parseFaultMessage(
+      input,
+      schema,
+      choices: configuredChoices,
+      shiftConfig: shiftConfig,
+      deviceLibrary: deviceLibrary,
+    );
     final kept = <String, String>{};
     for (final entry in values.entries) {
       if (!autoFilled.contains(entry.key) &&
@@ -447,6 +571,14 @@ class AppController extends ChangeNotifier {
         values: payloadValues,
       );
       if (response.errcode == 0) {
+        final deviceNameField = schema.findByTitle('设备名称');
+        final deviceName = deviceNameField == null
+            ? ''
+            : (snapshot[deviceNameField.id] ?? '').trim();
+        if (deviceName.isNotEmpty) {
+          deviceLibrary.addName(deviceName);
+          _persistDeviceLibrary();
+        }
         final entry = HistoryEntry(
           id: _nextHistoryId(),
           timestampMs: attemptedAt.millisecondsSinceEpoch,

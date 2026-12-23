@@ -1,5 +1,6 @@
 import 'choices.dart';
 import 'models.dart';
+import 'shift.dart';
 
 /// 解析结果：可直接写入的字段值 + 给用户看的提醒。
 class ParseOutcome {
@@ -351,6 +352,8 @@ ParseOutcome parseFaultMessage(
   SheetSchema schema, {
   DateTime? now,
   Map<String, FieldChoiceConfig> choices = const {},
+  ShiftChainConfig? shiftConfig,
+  DeviceNameLibrary? deviceLibrary,
 }) {
   final text = _normalize(input);
   final nowB = beijingWall(now ?? DateTime.now());
@@ -521,6 +524,19 @@ ParseOutcome parseFaultMessage(
     if (fieldId != null) values[fieldId] = rawValue;
   }
 
+  // 设备名称：统一把半角/全角短横线改成下划线，再应用储存库和替换规则。
+  final deviceNameField = _fieldFor(schema, '设备名称');
+  if (deviceNameField != null && raw['设备名称'] != null) {
+    var deviceName = raw['设备名称']!
+        .trim()
+        .replaceAll('-', '_')
+        .replaceAll('－', '_');
+    if (deviceLibrary != null) {
+      deviceName = deviceLibrary.optimize(deviceName);
+    }
+    values[deviceNameField.id] = deviceName;
+  }
+
   for (final title in const [
     '区域',
     '设备类型',
@@ -592,6 +608,72 @@ ParseOutcome parseFaultMessage(
           values[field.id] =
               custom.isMultiple ? encodeChoiceList(matched) : matched.first;
         }
+      }
+    }
+  }
+
+  // 默认选中“备品备件更换情况=无”和“状态=进行中”。
+  for (final entry in const {
+    '备品备件更换情况': '无',
+    '状态': '进行中',
+  }.entries) {
+    if (raw.containsKey(entry.key)) continue;
+    final field = _fieldFor(schema, entry.key);
+    if (field == null) continue;
+    final custom = choices[field.title]?.normalizedForType(field.type);
+    final availableOptions = custom?.options ?? field.options;
+    if (availableOptions.isEmpty) continue;
+    final matched = matchChoiceOption(availableOptions, entry.value);
+    if (matched != null) values[field.id] = matched;
+  }
+
+  // 信息连锁：根据设备名称/区域和当前班次自动填充区域与维修人员。
+  if (shiftConfig != null && shiftConfig.hasData) {
+    final regionField = _fieldFor(schema, '区域');
+    final customRegion =
+        regionField == null ? null : choices[regionField.title]?.normalizedForType(regionField.type);
+    final regionOptions =
+        customRegion?.options ?? regionField?.options ?? const <String>[];
+    final deviceName =
+        deviceNameField == null ? '' : (values[deviceNameField.id] ?? '');
+    String? region = regionField == null ? null : values[regionField.id];
+
+    if ((region == null || region.trim().isEmpty) && deviceName.isNotEmpty) {
+      final candidates = <String>{
+        ...shiftConfig.assignments.keys,
+        ...regionOptions,
+      }.toList()
+        ..sort((a, b) => b.length.compareTo(a.length));
+      final normalizedDevice = normalizeSheetTitle(deviceName);
+      for (final candidate in candidates) {
+        if (candidate.isEmpty) continue;
+        if (deviceName.contains(candidate) ||
+            normalizedDevice.contains(normalizeSheetTitle(candidate))) {
+          region = candidate;
+          break;
+        }
+      }
+      if (region != null && regionField != null) {
+        final matched = matchChoiceOption(regionOptions, region);
+        if (matched != null) {
+          values[regionField.id] = matched;
+          region = matched;
+          notes.add('已按设备名称自动填充区域：$matched');
+        }
+      }
+    }
+
+    final shift = shiftConfig.effectiveShift(nowB);
+    if (region != null && region.trim().isNotEmpty) {
+      final people = shiftConfig.personnelForRegion(region, shift);
+      final maintenanceField = _fieldFor(schema, '维修人员');
+      if (people.isNotEmpty &&
+          maintenanceField != null &&
+          (values[maintenanceField.id] ?? '').trim().isEmpty) {
+        values[maintenanceField.id] = encodeChoiceList(people);
+        notes.add(
+          '已按${shiftLabel(shift)}和区域“$region”自动填充维修人员：${people.join('、')}',
+        );
       }
     }
   }

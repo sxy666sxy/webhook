@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:fault_sheet/choices.dart';
 import 'package:fault_sheet/models.dart';
 import 'package:fault_sheet/parser.dart';
+import 'package:fault_sheet/shift.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -43,9 +44,9 @@ void main() {
     expect(outcome.values['fTZk6G'], '待排查');
     expect(outcome.values['fUXQiH'], '人工向前撬154mm');
     expect(outcome.values['fdjL4d'], '检查链条入口盖板及侧面链条漆渣');
-    expect(outcome.values.containsKey('faM2T1'), isFalse);
+    expect(outcome.values['faM2T1'], '无');
     expect(outcome.values.containsKey('fcqMNx'), isFalse);
-    expect(outcome.values.containsKey('fd4V9V'), isFalse);
+    expect(outcome.values['fd4V9V'], '进行中');
 
     expect(
         outcome.notes.any((n) => n.contains('昨天') || n.contains('2026-12-20')),
@@ -309,5 +310,58 @@ void main() {
     );
     expect(outcome.values['fQlpKs'], '5');
     expect(outcome.values['fRKw80'], '30');
+  });
+
+  test('解析设备名称时把短横线替换为下划线', () {
+    final outcome = parseFaultMessage(
+      '故障线体：面漆线-机器人-01\n故障现象：测试',
+      schema,
+      now: now,
+    );
+    expect(outcome.values['fCUAWc'], '面漆线_机器人_01');
+  });
+
+  test('设备名称储存库和启用的替换规则自动优化解析结果', () {
+    final library = DeviceNameLibrary(
+      names: ['面漆线_机器人_01'],
+      rules: [
+        DeviceNameRule(from: '输送链', to: '面漆线'),
+        DeviceNameRule(from: '不应生效', to: '错误', enabled: false),
+      ],
+    );
+    final outcome = parseFaultMessage(
+      '故障线体：输送链-机器人-01\n故障现象：测试',
+      schema,
+      now: now,
+      deviceLibrary: library,
+    );
+    expect(outcome.values['fCUAWc'], '面漆线_机器人_01');
+  });
+
+  test('信息连锁按设备名称识别区域并填充当前班次人员', () {
+    final config = ShiftChainConfig(
+      personnel: ['张三', '李四'],
+      assignments: {
+        '面漆线': RegionShiftAssignment(day: ['张三'], night: ['李四']),
+      },
+    );
+    final dayOutcome = parseFaultMessage(
+      '故障线体：面漆线-机器人\n故障现象：测试',
+      schema,
+      now: now, // 北京时间 10:24，白班
+      shiftConfig: config,
+    );
+    expect(dayOutcome.values['fCUAWc'], '面漆线_机器人');
+    expect(dayOutcome.values['fBhEHU'], '面漆线');
+    expect(decodeChoiceList(dayOutcome.values['fcqMNx']!), ['张三']);
+
+    final nightOutcome = parseFaultMessage(
+      '故障线体：面漆线-机器人\n故障现象：测试',
+      schema,
+      now: DateTime.utc(2026, 12, 21, 14, 0), // 北京时间 22:00，晚班
+      shiftConfig: config,
+    );
+    expect(nightOutcome.values['fBhEHU'], '面漆线');
+    expect(decodeChoiceList(nightOutcome.values['fcqMNx']!), ['李四']);
   });
 }

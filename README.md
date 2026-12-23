@@ -7,9 +7,11 @@
 
 ## 获取 APK
 
-推送到 `main` 后，[GitHub Actions](https://github.com/sxy666sxy/webhook/actions/workflows/fault_sheet_app.yml) 会自动执行 Flutter 分析、测试、Release APK 构建，并把安装包上传为 Actions Artifact，同时发布到 [Releases](https://github.com/sxy666sxy/webhook/releases/tag/fault-sheet-v1.3.0)。也可以在 Actions 页面手动运行 `workflow_dispatch`。
+推送到 `main` 后，[GitHub Actions](https://github.com/sxy666sxy/webhook/actions/workflows/fault_sheet_app.yml) 会自动执行 Flutter 分析、测试、Release APK 构建，并把安装包上传为 Actions Artifact，同时发布到 [Releases](https://github.com/sxy666sxy/webhook/releases/tag/fault-sheet-v1.4.0)。也可以在 Actions 页面手动运行 `workflow_dispatch`。
 
 应用首次打开后，在「设置」里粘贴企业微信智能表格的 Webhook 地址即可开始使用。Webhook key、个人数据和提交历史只保存在手机本机，不进入本仓库或 CI。
+
+**v1.4.0 更新**：新增信息连锁（白晚班时间、人员名单、区域人员映射、按设备名称与当前班次自动填充区域/维修人员、一键倒班），新增设备名称储存库与可启用替换规则；设备名称自动将 `-` 转为 `_`；默认备品备件「无」、状态「进行中」；「对策跟踪」支持展开/收起并记忆状态。
 
 **v1.3.0 更新**：适配最新表结构（23 个字段）——区域、设备类型选项更新；新增设备编号、修复时间、长期措施、计划完成日期、实际完成日期、延期原因、责任人、对策确认日期、确认人；自动兼容表头换行和「（min）」后缀；自动计算同时覆盖修复、停机、停线时间。
 
