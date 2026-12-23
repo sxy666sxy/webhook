@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:fault_sheet/choices.dart';
 import 'package:fault_sheet/controller.dart';
 import 'package:fault_sheet/models.dart';
+import 'package:fault_sheet/shift.dart';
 import 'package:fault_sheet/webhook.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -281,5 +282,98 @@ void main() {
     expect(controller.values.containsKey('fJPJje'), isFalse);
     expect(controller.values.containsKey('fQlpKs'), isFalse);
     expect(controller.values.containsKey('fRKw80'), isFalse);
+  });
+
+  test('信息连锁人员名单与维修人员选项共用同一份名单', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final controller =
+        AppController(prefs: prefs, defaultSchemaJson: schemaJson);
+
+    controller.updateChoice(
+      '维修人员',
+      FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['张三', '李四'],
+      ),
+    );
+    expect(controller.shiftConfig.personnel, ['张三', '李四']);
+
+    final config = controller.shiftConfig.copy();
+    config.personnel.add('王五');
+    controller.setShiftConfig(config);
+    expect(
+      controller.choiceFor(controller.schema.findById('fcqMNx')!)!.options,
+      ['张三', '李四', '王五'],
+    );
+
+    final restored =
+        AppController(prefs: prefs, defaultSchemaJson: schemaJson);
+    expect(restored.shiftConfig.personnel, ['张三', '李四', '王五']);
+    expect(
+      restored.choiceFor(restored.schema.findById('fcqMNx')!)!.options,
+      ['张三', '李四', '王五'],
+    );
+  });
+
+  test('设置配置可以导出备份并恢复', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final controller =
+        AppController(prefs: prefs, defaultSchemaJson: schemaJson);
+    controller.setWebhookUrl(_validUrl);
+    controller.updateChoice(
+      '区域',
+      FieldChoiceConfig(
+        mode: ChoiceMode.single,
+        options: ['区域A', '区域B'],
+      ),
+    );
+    controller.updateChoice(
+      '维修人员',
+      FieldChoiceConfig(
+        mode: ChoiceMode.multiple,
+        options: ['张三'],
+      ),
+    );
+    controller.addDeviceName('面漆线_机器人');
+    controller.addDeviceRule(
+      DeviceNameRule(from: '旧内容', to: '', remove: true),
+    );
+    controller.setShiftConfig(ShiftChainConfig(
+      dayStartMinutes: 7 * 60,
+      nightStartMinutes: 19 * 60,
+      personnel: ['张三'],
+      assignments: {
+        '区域A': RegionShiftAssignment(
+          day: ['张三'],
+          mechanicalAreas: ['机运A'],
+        ),
+      },
+    ));
+
+    final backup = controller.backupJson();
+    expect(backup, contains('fault_sheet_backup'));
+
+    SharedPreferences.setMockInitialValues({});
+    final prefs2 = await SharedPreferences.getInstance();
+    final restored =
+        AppController(prefs: prefs2, defaultSchemaJson: schemaJson);
+    restored.restoreBackup(backup);
+
+    expect(restored.webhookUrl, _validUrl);
+    expect(
+      restored.choiceFor(restored.schema.findById('fBhEHU')!)!.options,
+      ['区域A', '区域B'],
+    );
+    expect(restored.shiftConfig.dayStartMinutes, 7 * 60);
+    expect(restored.shiftConfig.personnel, ['张三']);
+    expect(
+      restored.shiftConfig.assignments['区域A']?.mechanicalAreas,
+      ['机运A'],
+    );
+    expect(restored.deviceLibrary.names, contains('面漆线_机器人'));
+    expect(restored.deviceLibrary.rules, hasLength(1));
+    expect(restored.deviceLibrary.rules.first.remove, isTrue);
   });
 }

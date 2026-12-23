@@ -364,4 +364,28 @@ void main() {
     expect(nightOutcome.values['fBhEHU'], '面漆线');
     expect(decodeChoiceList(nightOutcome.values['fcqMNx']!), ['李四']);
   });
+
+  test('信息连锁支持机运区域配对，并按故障时间对应班次填充人员', () {
+    final config = ShiftChainConfig(
+      personnel: ['张三', '李四'],
+      assignments: {
+        '面漆线': RegionShiftAssignment(
+          day: ['张三'],
+          night: ['李四'],
+          mechanicalAreas: ['机运线'],
+        ),
+      },
+    );
+    final outcome = parseFaultMessage(
+      '故障时间：21:00-22:00\n'
+      '故障线体：机运线-机器人\n'
+      '故障现象：测试',
+      schema,
+      now: now, // 当前时间是白班，但故障开始时间是 21:00 晚班
+      shiftConfig: config,
+    );
+    expect(outcome.values['fCUAWc'], '机运线_机器人');
+    expect(outcome.values['fBhEHU'], '面漆线');
+    expect(decodeChoiceList(outcome.values['fcqMNx']!), ['李四']);
+  });
 }

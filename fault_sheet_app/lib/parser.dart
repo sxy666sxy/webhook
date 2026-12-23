@@ -639,20 +639,10 @@ ParseOutcome parseFaultMessage(
     String? region = regionField == null ? null : values[regionField.id];
 
     if ((region == null || region.trim().isEmpty) && deviceName.isNotEmpty) {
-      final candidates = <String>{
-        ...shiftConfig.assignments.keys,
-        ...regionOptions,
-      }.toList()
-        ..sort((a, b) => b.length.compareTo(a.length));
-      final normalizedDevice = normalizeSheetTitle(deviceName);
-      for (final candidate in candidates) {
-        if (candidate.isEmpty) continue;
-        if (deviceName.contains(candidate) ||
-            normalizedDevice.contains(normalizeSheetTitle(candidate))) {
-          region = candidate;
-          break;
-        }
-      }
+      region = shiftConfig.inferRegion(
+        deviceName,
+        extraRegionNames: regionOptions,
+      );
       if (region != null && regionField != null) {
         final matched = matchChoiceOption(regionOptions, region);
         if (matched != null) {
@@ -663,7 +653,9 @@ ParseOutcome parseFaultMessage(
       }
     }
 
-    final shift = shiftConfig.effectiveShift(nowB);
+    // 优先按故障开始/结束时间判断班次，没有时间时退回当前时间。
+    final shiftClock = startWall ?? endWall ?? nowB;
+    final shift = shiftConfig.effectiveShift(shiftClock);
     if (region != null && region.trim().isNotEmpty) {
       final people = shiftConfig.personnelForRegion(region, shift);
       final maintenanceField = _fieldFor(schema, '维修人员');

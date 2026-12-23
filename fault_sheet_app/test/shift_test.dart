@@ -45,7 +45,11 @@ void main() {
       nightStartMinutes: 19 * 60 + 30,
       personnel: ['张三'],
       assignments: {
-        '面漆线': RegionShiftAssignment(day: ['张三'], night: []),
+        '面漆线': RegionShiftAssignment(
+          day: ['张三'],
+          night: [],
+          mechanicalAreas: ['面漆机运'],
+        ),
       },
       manualShift: 'night',
     );
@@ -59,6 +63,24 @@ void main() {
       restored.personnelForRegion('面漆线', ShiftKind.day),
       ['张三'],
     );
+    expect(
+      restored.assignments['面漆线']?.mechanicalAreas,
+      ['面漆机运'],
+    );
+  });
+
+  test('机运区域可自动配对到对应区域', () {
+    final config = ShiftChainConfig(
+      assignments: {
+        '面漆线': RegionShiftAssignment(
+          day: ['张三'],
+          mechanicalAreas: ['机运线', '面漆机运'],
+        ),
+      },
+    );
+    expect(config.inferRegion('机运线-机器人'), '面漆线');
+    expect(config.inferRegion('面漆线_机器人'), '面漆线');
+    expect(config.inferRegion('其他设备'), isNull);
   });
 
   test('设备名称储存库应用替换规则并匹配标准名称', () {
@@ -77,10 +99,19 @@ void main() {
     expect(library.names.first, '新设备_01');
   });
 
+  test('替换规则支持删除匹配内容', () {
+    final library = DeviceNameLibrary(
+      rules: [DeviceNameRule(from: '机器人', to: '', remove: true)],
+    );
+    expect(library.optimize('面漆线-机器人'), '面漆线_');
+  });
+
   test('设备名称储存库可以序列化后恢复', () {
     final library = DeviceNameLibrary(
       names: ['面漆线_机器人_01'],
-      rules: [DeviceNameRule(from: 'old', to: 'new', enabled: false)],
+      rules: [
+        DeviceNameRule(from: 'old', to: 'new', enabled: false, remove: true),
+      ],
     );
     final restored = DeviceNameLibrary.fromJsonString(library.toJsonString());
     expect(restored.names, ['面漆线_机器人_01']);
@@ -88,5 +119,6 @@ void main() {
     expect(restored.rules.first.from, 'old');
     expect(restored.rules.first.to, 'new');
     expect(restored.rules.first.enabled, isFalse);
+    expect(restored.rules.first.remove, isTrue);
   });
 }

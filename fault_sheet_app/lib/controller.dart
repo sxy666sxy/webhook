@@ -120,7 +120,25 @@ class AppController extends ChangeNotifier {
         deviceLibrary = DeviceNameLibrary.empty();
       }
     }
+    _syncPersonnelOnLoad();
     countermeasuresExpanded = _prefs.getBool(_countermeasuresKey) ?? false;
+  }
+
+  /// 信息连锁的人员名单与“维修人员”字段的选项共用同一份名单。
+  void _syncPersonnelOnLoad() {
+    final fieldChoices = _customChoices['维修人员'];
+    if (fieldChoices != null && fieldChoices.options.isNotEmpty) {
+      shiftConfig.personnel = [...fieldChoices.options];
+    } else if (shiftConfig.personnel.isNotEmpty) {
+      _customChoices['维修人员'] = FieldChoiceConfig(
+        mode: fieldChoices?.mode ?? ChoiceMode.multiple,
+        options: shiftConfig.personnel,
+      );
+    }
+    if (shiftConfig.personnel.isNotEmpty) {
+      _prefs.setString(_shiftKey, shiftConfig.toJsonString());
+      _persistChoices();
+    }
   }
 
   bool get webhookConfigured =>
@@ -136,6 +154,16 @@ class AppController extends ChangeNotifier {
   void setShiftConfig(ShiftChainConfig config) {
     shiftConfig = config.copy();
     _prefs.setString(_shiftKey, shiftConfig.toJsonString());
+    final existing = _customChoices['维修人员'];
+    if (shiftConfig.personnel.isEmpty) {
+      _customChoices.remove('维修人员');
+    } else {
+      _customChoices['维修人员'] = FieldChoiceConfig(
+        mode: existing?.mode ?? ChoiceMode.multiple,
+        options: shiftConfig.personnel,
+      );
+    }
+    _persistChoices();
     notifyListeners();
   }
 
@@ -185,6 +213,7 @@ class AppController extends ChangeNotifier {
       from: rule.from.trim(),
       to: rule.to.trim(),
       enabled: rule.enabled,
+      remove: rule.remove,
     ));
     _persistDeviceLibrary();
     notifyListeners();
@@ -196,6 +225,7 @@ class AppController extends ChangeNotifier {
       from: rule.from.trim(),
       to: rule.to.trim(),
       enabled: rule.enabled,
+      remove: rule.remove,
     );
     _persistDeviceLibrary();
     notifyListeners();
@@ -218,6 +248,96 @@ class AppController extends ChangeNotifier {
   void importDeviceLibrary(String source) {
     deviceLibrary = DeviceNameLibrary.fromJsonString(source);
     _persistDeviceLibrary();
+    notifyListeners();
+  }
+
+  /// 导出设置配置备份（不含写入历史）。
+  String backupJson() {
+    final data = {
+      'type': 'fault_sheet_backup',
+      'version': 1,
+      'exported_at': DateTime.now().toIso8601String(),
+      'webhook_url': webhookUrl,
+      'schema': jsonDecode(schema.toJsonString()),
+      'choices': {
+        for (final entry in _customChoices.entries)
+          entry.key: entry.value.toJson(),
+      },
+      'shift': shiftConfig.toJson(),
+      'device_library': deviceLibrary.toJson(),
+      'countermeasures_expanded': countermeasuresExpanded,
+    };
+    return const JsonEncoder.withIndent('  ').convert(data);
+  }
+
+  /// 恢复设置配置备份；解析失败时抛出 FormatException，不改动当前配置。
+  void restoreBackup(String source) {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(source);
+    } on FormatException {
+      throw const FormatException('备份数据不是有效的 JSON');
+    }
+    if (decoded is! Map) {
+      throw const FormatException('备份数据格式不正确');
+    }
+    final map = Map<String, dynamic>.from(decoded);
+    if (map['type'] != 'fault_sheet_backup') {
+      throw const FormatException('这不是故障快录的备份数据');
+    }
+
+    final newSchema = map['schema'] == null
+        ? schema
+        : SheetSchema.fromJsonString(jsonEncode(map['schema']));
+    final newUrl = (map['webhook_url'] ?? '').toString().trim();
+    if (newUrl.isNotEmpty) {
+      final error = validateWebhookUrl(newUrl);
+      if (error != null) {
+        throw FormatException('备份里的 Webhook 地址无效：$error');
+      }
+    }
+    final newChoices = <String, FieldChoiceConfig>{};
+    final rawChoices = map['choices'];
+    if (rawChoices is Map) {
+      rawChoices.forEach((key, value) {
+        final title = key.toString();
+        final config = FieldChoiceConfig.tryFromJson(value);
+        if (config != null && isCustomChoiceTitle(title)) {
+          newChoices[title] = config;
+        }
+      });
+    }
+    final newShift = map['shift'] is Map
+        ? ShiftChainConfig.fromJson(
+            Map<String, dynamic>.from(map['shift'] as Map),
+          )
+        : ShiftChainConfig.empty();
+    final newLibrary = map['device_library'] is Map
+        ? DeviceNameLibrary.fromJson(
+            Map<String, dynamic>.from(map['device_library'] as Map),
+          )
+        : DeviceNameLibrary.empty();
+
+    schema = newSchema;
+    webhookUrl = newUrl;
+    _customChoices = newChoices;
+    shiftConfig = newShift;
+    deviceLibrary = newLibrary;
+    countermeasuresExpanded = map['countermeasures_expanded'] == true;
+    _syncPersonnelOnLoad();
+
+    _prefs.setString(_schemaKey, schema.toJsonString());
+    _prefs.setString(_webhookKey, webhookUrl);
+    _prefs.setString(_shiftKey, shiftConfig.toJsonString());
+    _prefs.setString(_deviceLibraryKey, deviceLibrary.toJsonString());
+    _prefs.setBool(_countermeasuresKey, countermeasuresExpanded);
+    _persistChoices();
+    values.clear();
+    autoFilled.clear();
+    notes.clear();
+    lastError = null;
+    showPreview = false;
+    revision++;
     notifyListeners();
   }
 
@@ -283,6 +403,10 @@ class AppController extends ChangeNotifier {
       throw ArgumentError('自定义选项至少需要保留一个');
     }
     _customChoices[title] = normalized;
+    if (title == '维修人员') {
+      shiftConfig.personnel = [...normalized.options];
+      _prefs.setString(_shiftKey, shiftConfig.toJsonString());
+    }
     _persistChoices();
     final raw = values[target.id];
     if (raw != null) _reconcileChoiceValue(target, normalized, raw);

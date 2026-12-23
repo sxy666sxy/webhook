@@ -10,19 +10,26 @@ String shiftLabel(ShiftKind kind) => kind == ShiftKind.day ? '白班' : '晚班'
 class RegionShiftAssignment {
   List<String> day;
   List<String> night;
+  List<String> mechanicalAreas;
 
   RegionShiftAssignment({
     List<String>? day,
     List<String>? night,
+    List<String>? mechanicalAreas,
   })  : day = [...?day],
-        night = [...?night];
+        night = [...?night],
+        mechanicalAreas = [...?mechanicalAreas];
 
-  RegionShiftAssignment copy() =>
-      RegionShiftAssignment(day: day, night: night);
+  RegionShiftAssignment copy() => RegionShiftAssignment(
+        day: day,
+        night: night,
+        mechanicalAreas: mechanicalAreas,
+      );
 
   Map<String, dynamic> toJson() => {
         'day': day,
         'night': night,
+        'mechanical_areas': mechanicalAreas,
       };
 
   factory RegionShiftAssignment.fromJson(Map<String, dynamic> json) {
@@ -35,6 +42,7 @@ class RegionShiftAssignment {
     return RegionShiftAssignment(
       day: read(json['day']),
       night: read(json['night']),
+      mechanicalAreas: read(json['mechanical_areas']),
     );
   }
 }
@@ -126,6 +134,38 @@ class ShiftChainConfig {
     return [...(shift == ShiftKind.day ? selected.day : selected.night)];
   }
 
+  /// 根据故障线体内容匹配区域：先匹配用户配置的“机运区域”，再匹配区域名称。
+  String? inferRegion(
+    String deviceName, {
+    Iterable<String> extraRegionNames = const [],
+  }) {
+    if (deviceName.trim().isEmpty) return null;
+    final candidates = <MapEntry<String, String>>[];
+    final regionNames = <String>{
+      ...assignments.keys,
+      ...extraRegionNames,
+    };
+    for (final region in regionNames) {
+      if (region.trim().isEmpty) continue;
+      candidates.add(MapEntry(region, region));
+      final assignment = assignments[region];
+      if (assignment != null) {
+        for (final area in assignment.mechanicalAreas) {
+          if (area.trim().isNotEmpty) candidates.add(MapEntry(area, region));
+        }
+      }
+    }
+    candidates.sort((a, b) => b.key.length.compareTo(a.key.length));
+    final normalizedDevice = normalizeSheetTitle(deviceName);
+    for (final candidate in candidates) {
+      if (deviceName.contains(candidate.key) ||
+          normalizedDevice.contains(normalizeSheetTitle(candidate.key))) {
+        return candidate.value;
+      }
+    }
+    return null;
+  }
+
   /// 白班和晚班人员整体互换。
   void rotateShifts() {
     for (final assignment in assignments.values) {
@@ -188,25 +228,34 @@ class DeviceNameRule {
   String from;
   String to;
   bool enabled;
+  bool remove;
 
   DeviceNameRule({
     required this.from,
     required this.to,
     this.enabled = true,
+    this.remove = false,
   });
 
-  DeviceNameRule copy() => DeviceNameRule(from: from, to: to, enabled: enabled);
+  DeviceNameRule copy() => DeviceNameRule(
+        from: from,
+        to: to,
+        enabled: enabled,
+        remove: remove,
+      );
 
   Map<String, dynamic> toJson() => {
         'from': from,
         'to': to,
         'enabled': enabled,
+        'remove': remove,
       };
 
   factory DeviceNameRule.fromJson(Map<String, dynamic> json) => DeviceNameRule(
         from: (json['from'] ?? '').toString(),
         to: (json['to'] ?? '').toString(),
         enabled: json['enabled'] != false,
+        remove: json['remove'] == true,
       );
 }
 
@@ -242,7 +291,11 @@ class DeviceNameLibrary {
     var value = cleanName(raw);
     for (final rule in rules) {
       if (!rule.enabled || rule.from.isEmpty) continue;
-      value = value.replaceAll(rule.from, rule.to);
+      if (rule.remove) {
+        value = value.replaceAll(rule.from, '');
+      } else {
+        value = value.replaceAll(rule.from, rule.to);
+      }
     }
     final key = _key(value);
     for (final name in names) {

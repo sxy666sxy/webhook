@@ -2484,6 +2484,124 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _exportBackup() async {
+    final backup = widget.controller.backupJson();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('导出配置备份'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              backup,
+              style: const TextStyle(fontSize: 11.5, height: 1.4),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('关闭'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('copy'),
+            child: const Text('复制到剪贴板'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'copy') {
+      await Clipboard.setData(ClipboardData(text: backup));
+      _snack('备份已复制到剪贴板');
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    String initial = '';
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      initial = data?.text ?? '';
+    } catch (_) {
+      initial = '';
+    }
+    if (!mounted) return;
+    final textController = TextEditingController(text: initial);
+    final source = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('恢复配置备份'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '粘贴之前导出的备份 JSON。恢复会覆盖当前 Webhook、表结构、自定义选项、信息连锁和设备名称储存库，写入历史不会改变。',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.muted,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: textController,
+                minLines: 7,
+                maxLines: 12,
+                style: const TextStyle(fontSize: 12.5, height: 1.4),
+                decoration: const InputDecoration(
+                  hintText: '{"type":"fault_sheet_backup", ...}',
+                  hintMaxLines: 3,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(textController.text),
+            child: const Text('恢复并覆盖'),
+          ),
+        ],
+      ),
+    );
+    textController.dispose();
+    if (!mounted || source == null) return;
+    if (source.trim().isEmpty) {
+      _snack('请先粘贴备份数据');
+      return;
+    }
+    try {
+      widget.controller.restoreBackup(source);
+      _snack('配置已恢复');
+    } catch (e) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: const Text('恢复失败'),
+          content: Text(e.toString()),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
   Widget _statusChip(bool configured) {
     final color = configured ? AppColors.success : AppColors.warning;
     return Container(
@@ -2624,6 +2742,75 @@ class _SettingsPageState extends State<SettingsPage> {
                   Row(
                     children: [
                       const _IconBadge(
+                        icon: Icons.backup_outlined,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          '备份与恢复',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    '备份包含 Webhook 地址、表结构、自定义选项、信息连锁和设备名称储存库，不包含写入历史。备份可能包含 Webhook 密钥，请妥善保管。',
+                    style: TextStyle(
+                      fontSize: 12.3,
+                      color: AppColors.muted,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: _exportBackup,
+                            icon: const Icon(Icons.content_copy_rounded,
+                                size: 18),
+                            label: const Text(
+                              '导出备份',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: OutlinedButton.icon(
+                            onPressed: _restoreBackup,
+                            icon: const Icon(Icons.settings_backup_restore_rounded,
+                                size: 18),
+                            label: const Text(
+                              '恢复备份',
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            _Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const _IconBadge(
                         icon: Icons.sync_alt_rounded,
                         color: AppColors.primary,
                       ),
@@ -2642,7 +2829,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    '配置白班/晚班时间、维修人员名单和各区域对应人员。解析消息时会根据设备名称识别区域，并按当前班次自动填充维修人员。',
+                    '配置白班/晚班时间、维修人员名单、各区域对应人员与机运区域。解析消息时会根据设备名称/机运区域识别区域，并按故障时间对应的班次自动填充维修人员；维修人员名单与“维修人员”字段共享。',
                     style: TextStyle(
                       fontSize: 12.3,
                       color: AppColors.muted,
@@ -2726,7 +2913,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const SizedBox(height: 10),
                   const Text(
-                    '成功写入的设备名称会自动加入储存库。可编辑并启用自定义替换规则，下次解析时自动优化设备名称。',
+                    '成功写入的设备名称会自动加入储存库。可编辑并启用自定义规则，支持替换内容或直接删除某些内容，下次解析时自动优化设备名称。',
                     style: TextStyle(
                       fontSize: 12.3,
                       color: AppColors.muted,
